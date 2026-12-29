@@ -1,160 +1,238 @@
 #include "raylib.h"
 #include "raymath.h"
 
-#define MAX_FRAME_SPEED 15
-#define MIN_FRAME_SPEED 1
+//------------------------------------------------------------------------------
+// Window
+//------------------------------------------------------------------------------
+#define SCREEN_WIDTH 800
+#define SCREEN_HEIGHT 450
+#define TARGET_FPS 60
 
-//------------------------------------------------------------------------------------
-// Program main entry point
-//------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// Sprite sheet: one row per direction, one column per animation frame
+//------------------------------------------------------------------------------
+#define SPRITE_SHEET_PATH "resources/assassin-walk.png"
+#define SPRITE_SCALE 0.5f // 1.0 = original size
+
+#define IDLE_FRAME_COUNT 1
+#define WALK_FRAME_COUNT 8
+#define HURT_FRAME_COUNT 3
+#define ATTACK_FRAME_COUNT 8
+
+// Animations sit side by side in the sheet, in this order
+#define IDLE_FIRST_COLUMN 0
+#define WALK_FIRST_COLUMN (IDLE_FIRST_COLUMN + IDLE_FRAME_COUNT)
+#define HURT_FIRST_COLUMN (WALK_FIRST_COLUMN + WALK_FRAME_COUNT)
+#define ATTACK_FIRST_COLUMN (HURT_FIRST_COLUMN + HURT_FRAME_COUNT)
+#define SHEET_COLUMN_COUNT (ATTACK_FIRST_COLUMN + ATTACK_FRAME_COUNT)
+
+// Left-facing directions reuse these rows, mirrored
+typedef enum {
+  ROW_DOWN = 0,
+  ROW_DOWN_SIDE,
+  ROW_SIDE,
+  ROW_UP_SIDE,
+  ROW_UP,
+  SHEET_ROW_COUNT
+} SheetRow;
+
+//------------------------------------------------------------------------------
+// Animation timing, in game frames (60 per second)
+//------------------------------------------------------------------------------
+#define WALK_TICKS_PER_FRAME 5
+#define HURT_DURATION 24
+#define ATTACK_DURATION 32
+
+//------------------------------------------------------------------------------
+// Movement
+//------------------------------------------------------------------------------
+#define PLAYER_ACCELERATION 0.5f
+#define PLAYER_MAX_SPEED 6.0f
+#define PLAYER_FRICTION 0.95f // velocity kept each frame
+#define PLAYER_BOUNCE 0.8f    // velocity kept after hitting a border
+#define MOVING_MIN_SPEED 0.3f // below this the player stands idle
+#define HURT_MIN_IMPACT 2.0f  // slower border hits don't hurt
+
+// Row of the sheet that matches the pressed direction keys
+static SheetRow DirectionRow(int inputX, int inputY) {
+  bool isDiagonal = (inputX != 0);
+
+  if (inputY > 0)
+    return isDiagonal ? ROW_DOWN_SIDE : ROW_DOWN;
+  if (inputY < 0)
+    return isDiagonal ? ROW_UP_SIDE : ROW_UP;
+  return ROW_SIDE;
+}
+
+// Frame to show for an animation that counts down from duration to 0
+static int CountdownFrame(int ticksLeft, int duration, int frameCount) {
+  int ticksElapsed = duration - ticksLeft;
+  return ticksElapsed * frameCount / duration;
+}
+
+// Keeps the player inside the screen, bouncing off the borders.
+// Returns the speed of the hit, or 0 if no border was touched.
+static float BounceOffBorders(Vector2 *position, Vector2 *velocity,
+                              float radius) {
+  float impact = 0.0f;
+
+  if (position->x < radius) {
+    position->x = radius;
+    impact = fabsf(velocity->x);
+    velocity->x *= -PLAYER_BOUNCE;
+  }
+  if (position->x > SCREEN_WIDTH - radius) {
+    position->x = SCREEN_WIDTH - radius;
+    impact = fabsf(velocity->x);
+    velocity->x *= -PLAYER_BOUNCE;
+  }
+  if (position->y < radius) {
+    position->y = radius;
+    impact = fabsf(velocity->y);
+    velocity->y *= -PLAYER_BOUNCE;
+  }
+  if (position->y > SCREEN_HEIGHT - radius) {
+    position->y = SCREEN_HEIGHT - radius;
+    impact = fabsf(velocity->y);
+    velocity->y *= -PLAYER_BOUNCE;
+  }
+
+  return impact;
+}
+
 int main(void) {
   // Initialization
-  //--------------------------------------------------------------------------------------
-  const int screenWidth = 800;
-  const int screenHeight = 450;
+  //----------------------------------------------------------------------------
+  InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "raylib - assassin");
+  SetTargetFPS(TARGET_FPS);
 
-  const int FRAME_COUNT = 8;
-  const int FRAME_DIRECTION_COUNT = 5;
-  const int FRAME_COLUMN_COUNT = 9;
-  int frameRow = 0; // 0 = down, 1 = down-right, 2 = right, 3 = up-right, 4 = up
-  const float frameScale = 0.5f; // 1.0 original size, 0.5 half, 2.0 double
+  Texture2D spriteSheet = LoadTexture(SPRITE_SHEET_PATH);
 
-  InitWindow(screenWidth, screenHeight, "raylib [core] example - input keys");
-  SetTargetFPS(60); // Set our game to run at 60 frames-per-second
+  const float frameWidth = (float)spriteSheet.width / SHEET_COLUMN_COUNT;
+  const float frameHeight = (float)spriteSheet.height / SHEET_ROW_COUNT;
+  const float playerRadius = frameHeight / 2 * SPRITE_SCALE;
 
-  Texture2D frameTexture = LoadTexture("resources/assassin-walk.png");
+  Vector2 playerPosition = {SCREEN_WIDTH / 2.0f, SCREEN_HEIGHT / 2.0f};
+  Vector2 playerVelocity = {0.0f, 0.0f};
 
-  Vector2 ballPosition = {(float)screenWidth / 2, (float)screenHeight / 2};
+  SheetRow facingRow = ROW_DOWN;
+  int facingSide = 1; // 1 = as drawn in the sheet, -1 = mirrored (left)
 
-  Vector2 ballVelocity = {0.0f, 0.0f};
-  const float ballMaxSpeed = 6.0f;
-  const float ballAcceleration = 0.5f;
-  const float ballFriction = 0.95f;
-  const float ballBounce = 0.8f;
-
-  Rectangle frameRec = {0.0f, 0.0f,
-                        (float)frameTexture.width / FRAME_COLUMN_COUNT,
-                        (float)frameTexture.height / FRAME_DIRECTION_COUNT};
-
-  const float ballRadius = ((float)frameRec.height / 2) * frameScale;
-
-  int currentFrame = 0;
-  int framesCounter = 0;
-  int framesSpeed = 11;
-  int frameFacing = 1;
-
-  //----------------------------------------------------------------------------------
+  int walkFrame = 0;
+  int walkTicks = 0;
+  int hurtTicksLeft = 0;   // > 0 while the hurt animation plays
+  int attackTicksLeft = 0; // > 0 while the attack animation plays
 
   // Main game loop
-  while (!WindowShouldClose()) // Detect window close button or ESC key
-  {
-    // Update
-    //----------------------------------------------------------------------------------
-
-    framesCounter++;
-
-    if (framesCounter >= (60 / framesSpeed)) {
-      framesCounter = 0;
-      currentFrame++;
-
-      if (currentFrame >= FRAME_COUNT)
-        currentFrame = 0;
-    };
-
-    if (IsKeyDown(KEY_RIGHT))
-      ballVelocity.x += ballAcceleration;
-    if (IsKeyDown(KEY_LEFT))
-      ballVelocity.x -= ballAcceleration;
-    if (IsKeyDown(KEY_UP))
-      ballVelocity.y -= ballAcceleration;
-    if (IsKeyDown(KEY_DOWN))
-      ballVelocity.y += ballAcceleration;
-
-    //----------------------------------------------------------------------------------
-
-    ballVelocity.x *= ballFriction;
-    ballVelocity.y *= ballFriction;
-
+  while (!WindowShouldClose()) {
+    // Input
+    //--------------------------------------------------------------------------
     int inputX = IsKeyDown(KEY_RIGHT) - IsKeyDown(KEY_LEFT);
     int inputY = IsKeyDown(KEY_DOWN) - IsKeyDown(KEY_UP);
+    bool hasDirectionInput = (inputX != 0 || inputY != 0);
 
-    if (inputX != 0 || inputY != 0) {
-      if (inputY > 0)
-        frameRow = (inputX == 0) ? 0 : 1; // down, or down-diagonal
-      else if (inputY == 0)
-        frameRow = 2; // sideways
-      else
-        frameRow = (inputX == 0) ? 4 : 3; // up, or up-diagonal
+    bool isHurt = hurtTicksLeft > 0;
+    bool isAttacking = attackTicksLeft > 0;
 
-      frameFacing = (inputX < 0) ? -1 : 1; // mirror only when heading left
-    }
-    frameRec.y = frameRow * frameRec.height;
-
-    // Limit the speed
-    float speed = Vector2Length(ballVelocity);
-    if (speed > ballMaxSpeed) {
-      ballVelocity.x = ballVelocity.x / speed * ballMaxSpeed;
-      ballVelocity.y = ballVelocity.y / speed * ballMaxSpeed;
+    // No steering while hurt or attacking
+    if (!isHurt && !isAttacking) {
+      playerVelocity.x += inputX * PLAYER_ACCELERATION;
+      playerVelocity.y += inputY * PLAYER_ACCELERATION;
     }
 
-    bool isMoving = speed > 0.3f;
+    if (IsKeyPressed(KEY_SPACE) && !isHurt && !isAttacking) {
+      attackTicksLeft = ATTACK_DURATION;
+      isAttacking = true;
+    }
 
+    // Facing is locked during an attack
+    if (hasDirectionInput && !isAttacking) {
+      facingRow = DirectionRow(inputX, inputY);
+      facingSide = (inputX < 0) ? -1 : 1;
+    }
+
+    // Movement
+    //--------------------------------------------------------------------------
+    playerVelocity = Vector2Scale(playerVelocity, PLAYER_FRICTION);
+
+    float speed = Vector2Length(playerVelocity);
+    if (speed > PLAYER_MAX_SPEED)
+      playerVelocity = Vector2Scale(playerVelocity, PLAYER_MAX_SPEED / speed);
+
+    bool isMoving = speed > MOVING_MIN_SPEED;
+
+    playerPosition = Vector2Add(playerPosition, playerVelocity);
+
+    float borderImpact =
+        BounceOffBorders(&playerPosition, &playerVelocity, playerRadius);
+
+    // A hard border hit hurts and cancels the attack
+    if (borderImpact > HURT_MIN_IMPACT && hurtTicksLeft == 0) {
+      hurtTicksLeft = HURT_DURATION;
+      attackTicksLeft = 0;
+    }
+
+    // Animation: hurt overrides attack, attack overrides walk and idle
+    //--------------------------------------------------------------------------
+    walkTicks++;
+    if (walkTicks >= WALK_TICKS_PER_FRAME) {
+      walkTicks = 0;
+      walkFrame = (walkFrame + 1) % WALK_FRAME_COUNT;
+    }
     if (!isMoving)
-      currentFrame = 0; // next walk starts from its first frame
+      walkFrame = 0; // next walk starts from its first frame
 
-    frameRec.x = isMoving ? (1 + currentFrame) * frameRec.width : 0.0f;
+    int sheetColumn;
+    if (hurtTicksLeft > 0) {
+      sheetColumn =
+          HURT_FIRST_COLUMN +
+          CountdownFrame(hurtTicksLeft, HURT_DURATION, HURT_FRAME_COUNT);
+    } else if (attackTicksLeft > 0) {
+      sheetColumn =
+          ATTACK_FIRST_COLUMN +
+          CountdownFrame(attackTicksLeft, ATTACK_DURATION, ATTACK_FRAME_COUNT);
+    } else if (isMoving) {
+      sheetColumn = WALK_FIRST_COLUMN + walkFrame;
+    } else {
+      sheetColumn = IDLE_FIRST_COLUMN;
+    }
 
-    ballPosition.x += ballVelocity.x;
-    ballPosition.y += ballVelocity.y;
+    if (hurtTicksLeft > 0)
+      hurtTicksLeft--;
+    if (attackTicksLeft > 0)
+      attackTicksLeft--;
 
-    // 2. Clamp
-    if (ballPosition.x < ballRadius) {
-      ballPosition.x = ballRadius;
-      ballVelocity.x *= -ballBounce;
-    };
-    if (ballPosition.x > screenWidth - ballRadius) {
-      ballPosition.x = screenWidth - ballRadius;
-      ballVelocity.x *= -ballBounce;
-    };
-    if (ballPosition.y < ballRadius) {
-      ballPosition.y = ballRadius;
-      ballVelocity.y *= -ballBounce;
-    };
-    if (ballPosition.y > screenHeight - ballRadius) {
-      ballPosition.y = screenHeight - ballRadius;
-      ballVelocity.y *= -ballBounce;
-    };
+    // Draw
+    //--------------------------------------------------------------------------
+    // A negative source width mirrors the frame
+    Rectangle sourceFrame = {sheetColumn * frameWidth, facingRow * frameHeight,
+                             frameWidth * facingSide, frameHeight};
 
-    Rectangle destinationFrame = {ballPosition.x, ballPosition.y,
-                                  frameRec.width * frameScale,
-                                  frameRec.height * frameScale};
+    // The origin at the frame's middle centers the sprite on the player
+    Rectangle destinationFrame = {playerPosition.x, playerPosition.y,
+                                  frameWidth * SPRITE_SCALE,
+                                  frameHeight * SPRITE_SCALE};
     Vector2 frameOrigin = {destinationFrame.width / 2,
                            destinationFrame.height / 2};
 
-    // Draw
-    //----------------------------------------------------------------------------------
     BeginDrawing();
 
     ClearBackground(RAYWHITE);
 
-    DrawText("move the ball with arrow keys", 10, 10, 20, DARKGRAY);
+    DrawText("arrow keys to move, space to attack", 10, 10, 20, DARKGRAY);
 
-    DrawCircleV(ballPosition, ballRadius, MAROON);
-
-    Rectangle frameSource = frameRec;
-    frameSource.width *= frameFacing;
-    DrawTexturePro(frameTexture, frameSource, destinationFrame, frameOrigin,
+    DrawCircleV(playerPosition, playerRadius, MAROON);
+    DrawTexturePro(spriteSheet, sourceFrame, destinationFrame, frameOrigin,
                    0.0f, WHITE);
 
     EndDrawing();
-    //------------------------------------------------------------------------------
   }
 
   // De-Initialization
-  //------------------------------------------------------------------------------------
-  UnloadTexture(frameTexture); // Free loaded images
-  CloseWindow();               // Close window and OpenGL context
-  //-----------------------------------------------------------------------------------
+  //----------------------------------------------------------------------------
+  UnloadTexture(spriteSheet);
+  CloseWindow();
 
   return 0;
 }
+
