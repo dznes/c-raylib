@@ -277,6 +277,11 @@ static const ObjectKind OBJECT_KINDS[] = {
     OWN("kit_crate", BIOME_CITY, 1),
     OWN("kit_fence_columns", BIOME_CITY, 1),
     OWN("kit_fence_rows", BIOME_CITY, 1),
+    OWN("kit_castle", BIOME_CITY, 6),
+    OWN("kit_manor", BIOME_CITY, 3),
+    OWN("kit_chapel", BIOME_CITY, 4),
+    OWN("kit_market_hall", BIOME_CITY, 4),
+    OWN("kit_watchtower", BIOME_CITY, 1),
 };
 #define OBJECT_KIND_COUNT ((int)(sizeof OBJECT_KINDS / sizeof OBJECT_KINDS[0]))
 
@@ -362,6 +367,11 @@ enum {
   OBJECT_CITY_CRATE,
   OBJECT_CITY_FENCE,
   OBJECT_CITY_FENCE_ROWS,
+  OBJECT_CASTLE, // 6 x 6 tiles
+  OBJECT_MANOR,  // 3 x 3
+  OBJECT_CHAPEL, // 4 x 4
+  OBJECT_MARKET_HALL,
+  OBJECT_WATCHTOWER,
 };
 #define CITY_HOUSE_COUNT 6
 
@@ -853,8 +863,10 @@ static void BuildVillage(Map *map, const BiomeRecipe *recipe, int col,
 // around it a ring street; between them narrow streets in a grid, and houses
 // along all of them, with yards behind. A canal crosses the lower part, with
 // a bridge wherever a street meets it. One quarter inside the ring is a
-// market and one a park, and the corner furthest back is the castle, behind
-// a wall of its own.
+// market around a market hall and one a park, behind the square stands a
+// chapel, and the corner furthest back is the castle, in a court behind a
+// wall of its own. Every kind of ground has one picture only, and the houses
+// stand apart: with buildings this detailed, anything more is noise.
 //------------------------------------------------------------------------------
 
 // Lays one of count grounds, from first on, on every tile of a rectangle.
@@ -886,6 +898,16 @@ static bool IsBesideStreet(const Map *map, int col, int row, int tiles) {
         IsStreet(map, col + 1, row + along) ||
         IsStreet(map, col - tiles, row + along))
       return true;
+  return false;
+}
+
+// Whether something stands right next to a square of tiles x tiles tiles,
+// the front one (col, row), corners included
+static bool HasNeighbor(const Map *map, int col, int row, int tiles) {
+  for (int r = row - tiles; r <= row + 1; r++)
+    for (int c = col - tiles; c <= col + 1; c++)
+      if (MapHasTile(map, c, r) && map->holder[r][c] >= 0)
+        return true;
   return false;
 }
 
@@ -935,31 +957,31 @@ static void MapGenerateCity(Map *map, const char *name, int size,
     for (int col = 0; col < size; col++)
       map->tiles[row][col] = (unsigned char)(
           Hills(col / 7.0f, row / 7.0f, seed + 2u) > 0.62f
-              ? TILE_DARK_GRASS + Random(2)
-              : TILE_GRASS + Random(6));
-  FillTiles(map, first, first, last, last, TILE_CITY_PAVING, 2);
+              ? TILE_DARK_GRASS
+              : TILE_GRASS);
+  FillTiles(map, first, first, last, last, TILE_CITY_PAVING, 1);
 
   // Streets. The avenues run on to the edges of the map, as roads.
-  FillTiles(map, middle - 2, 0, middle + 1, size - 1, TILE_CITY_STREET, 2);
-  FillTiles(map, 0, middle - 2, size - 1, middle + 1, TILE_CITY_STREET, 2);
+  FillTiles(map, middle - 2, 0, middle + 1, size - 1, TILE_CITY_STREET, 1);
+  FillTiles(map, 0, middle - 2, size - 1, middle + 1, TILE_CITY_STREET, 1);
   for (int side = -1; side <= 1; side += 2) {
     // The ring, and a street along the inside of the wall
     int at = middle + side * ring;
     FillTiles(map, middle - ring - 1, at - 1, middle + ring + 1, at + 1,
-              TILE_CITY_STREET, 2);
+              TILE_CITY_STREET, 1);
     FillTiles(map, at - 1, middle - ring - 1, at + 1, middle + ring + 1,
-              TILE_CITY_STREET, 2);
+              TILE_CITY_STREET, 1);
     at = middle + side * (reach - 2) - (side > 0 ? 1 : 0);
-    FillTiles(map, first + 1, at, last - 1, at + 1, TILE_CITY_STREET, 2);
-    FillTiles(map, at, first + 1, at + 1, last - 1, TILE_CITY_STREET, 2);
+    FillTiles(map, first + 1, at, last - 1, at + 1, TILE_CITY_STREET, 1);
+    FillTiles(map, at, first + 1, at + 1, last - 1, TILE_CITY_STREET, 1);
 
     // The grid of narrow streets, where they don't run into the ring
-    for (int away = 14; away < reach - 5; away += 14) {
+    for (int away = 28; away < reach - 5; away += 28) {
       if (abs(away - ring) < 6)
         continue;
       at = middle + side * away;
-      FillTiles(map, first + 1, at, last - 1, at + 1, TILE_CITY_STREET, 2);
-      FillTiles(map, at, first + 1, at + 1, last - 1, TILE_CITY_STREET, 2);
+      FillTiles(map, first + 1, at, last - 1, at + 1, TILE_CITY_STREET, 1);
+      FillTiles(map, at, first + 1, at + 1, last - 1, TILE_CITY_STREET, 1);
     }
   }
 
@@ -969,8 +991,10 @@ static void MapGenerateCity(Map *map, const char *name, int size,
     for (int col = 0; col < size; col++)
       if (MapHasTile(map, col, row))
         map->tiles[row][col] = (unsigned char)(
-            IsStreet(map, col, row) ? TILE_CITY_BRIDGE
-                                    : TILE_WATER + Random(2));
+            IsStreet(map, col, row) ? TILE_CITY_BRIDGE : TILE_WATER);
+
+  MapPlaceObject(map, OBJECT_WATCHTOWER, middle - 4, canal - 1);
+  MapPlaceObject(map, OBJECT_WATCHTOWER, middle + 3, canal - 1);
 
   // The round square in the middle, with the fountain
   int squareReach = (ring > 14) ? 10 : ring / 2;
@@ -979,7 +1003,7 @@ static void MapGenerateCity(Map *map, const char *name, int size,
       float away = Vector2Length((Vector2){col - middle + 0.5f,
                                            row - middle + 0.5f});
       if (away <= squareReach && MapHasTile(map, col, row))
-        map->tiles[row][col] = (unsigned char)(TILE_CITY_PLAZA + Random(2));
+        map->tiles[row][col] = (unsigned char)TILE_CITY_PLAZA;
     }
   MapPlaceObject(map, OBJECT_FOUNTAIN, middle, middle);
   for (int cornerRow = -1; cornerRow <= 1; cornerRow += 2)
@@ -991,37 +1015,41 @@ static void MapGenerateCity(Map *map, const char *name, int size,
                      middle + cornerRow * (away - 2));
     }
 
+  // The chapel, on white stone of its own, behind the square
+  int chapel = middle - squareReach + 1;
+  FillTiles(map, chapel - 5, chapel - 5, chapel + 1, chapel + 1,
+            TILE_CITY_PLAZA, 1);
+  MapPlaceObject(map, OBJECT_CHAPEL, chapel, chapel);
+
   // The castle, in the corner furthest back: a court of white stone behind
   // its own wall, with gates towards the middle of the city
   int courtFirst = first + 7, courtLast = middle - ring - 5;
   int court = (courtFirst + courtLast) / 2;
   if (courtLast - courtFirst >= 16) {
     FillTiles(map, courtFirst, courtFirst, courtLast, courtLast,
-              TILE_CITY_PLAZA, 2);
+              TILE_CITY_PLAZA, 1);
     BuildWall(map, courtFirst, courtFirst, courtLast, courtLast, court, court);
 
-    MapPlaceObject(map, OBJECT_CASTLE_KEEP, court + 1, court + 1);
-    MapPlaceObject(map, OBJECT_CASTLE_WING, court - 2, court + 1);
-    MapPlaceObject(map, OBJECT_CASTLE_WING, court + 1, court - 2);
-    MapPlaceObject(map, OBJECT_CASTLE_WING, court - 2, court - 2);
-    MapPlaceObject(map, OBJECT_CASTLE_TOWER, court - 4, court + 2);
-    MapPlaceObject(map, OBJECT_CASTLE_TOWER, court + 2, court - 4);
-    MapPlaceObject(map, OBJECT_CASTLE_TOWER, court - 4, court - 4);
-    // Longer wings on either side, each ending in a tower
-    MapPlaceObject(map, OBJECT_CASTLE_WING, court - 5, court + 1);
-    MapPlaceObject(map, OBJECT_CASTLE_WING, court + 1, court - 5);
-    MapPlaceObject(map, OBJECT_CASTLE_TOWER, court - 7, court + 2);
-    MapPlaceObject(map, OBJECT_CASTLE_TOWER, court + 2, court - 7);
+    MapPlaceObject(map, OBJECT_CASTLE, court + 2, court + 2);
+    // Its guard: a hall on either side, and a watchtower in each corner of
+    // the court
+    MapPlaceObject(map, OBJECT_HALL, court - 7, court + 1);
+    MapPlaceObject(map, OBJECT_HALL, court + 1, court - 7);
+    for (int cornerRow = 0; cornerRow < 2; cornerRow++)
+      for (int cornerCol = 0; cornerCol < 2; cornerCol++)
+        MapPlaceObject(map, OBJECT_WATCHTOWER,
+                       cornerCol ? courtLast - 3 : courtFirst + 3,
+                       cornerRow ? courtLast - 3 : courtFirst + 3);
 
     // In front of it a fountain between two statues, and a garden on
     // either side
-    MapPlaceObject(map, OBJECT_FOUNTAIN, court + 7, court + 7);
-    MapPlaceObject(map, OBJECT_STATUE, court + 4, court + 9);
-    MapPlaceObject(map, OBJECT_STATUE, court + 9, court + 4);
+    MapPlaceObject(map, OBJECT_FOUNTAIN, court + 8, court + 8);
+    MapPlaceObject(map, OBJECT_STATUE, court + 5, court + 10);
+    MapPlaceObject(map, OBJECT_STATUE, court + 10, court + 5);
     for (int side = 0; side < 2; side++) {
-      int col = side ? court + 5 : court - 6;
-      int row = side ? court - 6 : court + 5;
-      FillTiles(map, col - 2, row - 2, col + 2, row + 2, TILE_GRASS, 6);
+      int col = side ? court + 8 : court - 9;
+      int row = side ? court - 9 : court + 8;
+      FillTiles(map, col - 2, row - 2, col + 2, row + 2, TILE_GRASS, 1);
       MapPlaceObject(map, OBJECT_FLOWERBED, col, row);
       for (int cornerRow = -2; cornerRow <= 2; cornerRow += 4)
         for (int cornerCol = -2; cornerCol <= 2; cornerCol += 4)
@@ -1030,9 +1058,9 @@ static void MapGenerateCity(Map *map, const char *name, int size,
 
     // A street from each of its gates to the ring
     FillTiles(map, court - 2, courtLast + 1, court + 1, middle - ring,
-              TILE_CITY_STREET, 2);
+              TILE_CITY_STREET, 1);
     FillTiles(map, courtLast + 1, court - 2, middle - ring, court + 1,
-              TILE_CITY_STREET, 2);
+              TILE_CITY_STREET, 1);
 
     // Gardens along the inside of its wall, in front and at the sides
     for (int along = courtFirst + 3; along <= courtLast - 3; along++) {
@@ -1042,7 +1070,7 @@ static void MapGenerateCity(Map *map, const char *name, int size,
         int col = side ? along : courtLast - 3;
         int row = side ? courtLast - 3 : along;
         FillTiles(map, col - (side ? 0 : 1), row - (side ? 1 : 0), col, row,
-                  TILE_GRASS, 6);
+                  TILE_GRASS, 1);
         if (along % 3 == 0)
           MapPlaceObject(map, OBJECT_CYPRESS, col, row);
         else if (along % 3 == 1)
@@ -1057,12 +1085,14 @@ static void MapGenerateCity(Map *map, const char *name, int size,
     static const int goods[4] = {OBJECT_CITY_CRATES, OBJECT_CITY_BARRELS,
                                  OBJECT_HAY_CART, OBJECT_CITY_CRATE};
     FillTiles(map, quarterFirst, quarterFirst, quarterLast, quarterLast,
-              TILE_CITY_PLAZA, 2);
-    for (int row = quarterFirst + 2; row < quarterLast; row += 4)
-      for (int col = quarterFirst + 2; col < quarterLast; col += 4) {
-        if (Chance(75))
+              TILE_CITY_PLAZA, 1);
+    int hall = (quarterFirst + quarterLast) / 2 + 2;
+    MapPlaceObject(map, OBJECT_MARKET_HALL, hall, hall);
+    for (int row = quarterFirst + 3; row < quarterLast - 1; row += 5)
+      for (int col = quarterFirst + 3; col < quarterLast - 1; col += 5) {
+        if (Chance(60))
           MapPlaceObject(map, OBJECT_CITY_STALL, col, row);
-        if (Chance(45))
+        if (Chance(20))
           MapPlaceObject(map, goods[Random(4)], col - 1, row);
       }
   }
@@ -1075,30 +1105,29 @@ static void MapGenerateCity(Map *map, const char *name, int size,
     static const int plants[4] = {OBJECT_CITY_TREE, OBJECT_CITY_TREE,
                                   OBJECT_CYPRESS, OBJECT_CITY_SHRUB};
     FillTiles(map, quarterFirst, parkFirstRow, quarterLast, parkLastRow,
-              TILE_GRASS, 6);
+              TILE_GRASS, 1);
     FillTiles(map, parkCol - 1, parkFirstRow, parkCol, parkLastRow,
               TILE_CITY_PAVING, 1);
     FillTiles(map, quarterFirst, parkRow - 1, quarterLast, parkRow,
               TILE_CITY_PAVING, 1);
     FillTiles(map, parkCol - 3, parkRow - 3, parkCol + 2, parkRow + 2,
-              TILE_CITY_PLAZA, 2);
+              TILE_CITY_PLAZA, 1);
     MapPlaceObject(map, OBJECT_STATUE, parkCol, parkRow);
 
     for (int row = parkFirstRow; row <= parkLastRow; row++)
       for (int col = quarterFirst; col <= quarterLast; col++) {
         if (!TileIs(map, col, row, TILE_GRASS, 6))
           continue;
-        if (Chance(13))
+        if (Chance(7))
           MapPlaceObject(map, plants[Random(4)], col, row);
-        else if (Chance(4))
-          MapPlaceObject(map, OBJECT_FLOWERBED, col, row);
-        else if (Chance(2))
-          MapPlaceObject(map, OBJECT_BENCH, col, row);
+        else if (Chance(1))
+          MapPlaceObject(map, Chance(60) ? OBJECT_FLOWERBED : OBJECT_BENCH,
+                         col, row);
       }
   }
 
   // Lamps along both avenues
-  for (int along = first + 6; along < last - 3; along += 8)
+  for (int along = first + 6; along < last - 3; along += 16)
     for (int side = 0; side < 2; side++) {
       int beside = side ? middle + 2 : middle - 3;
       if (TileIs(map, beside, along, TILE_CITY_PAVING, 2))
@@ -1119,18 +1148,20 @@ static void MapGenerateCity(Map *map, const char *name, int size,
     }
   BuildWall(map, first, first, last, last, -1, -1);
 
-  // Houses, wherever one fits beside a street; here and there a gap is
-  // left, which leads to the yard behind
+  // Houses along the streets, each standing on its own with a tile
+  // between it and the next; now and then a bigger building
+  static const int bigHouses[3] = {OBJECT_HALL, OBJECT_INN, OBJECT_MANOR};
   for (int row = first + 3; row <= last - 2; row++)
     for (int col = first + 3; col <= last - 2; col++) {
-      if (!TileIs(map, col, row, TILE_CITY_PAVING, 2) || !Chance(80))
+      int kind = Chance(10) ? bigHouses[Random(3)]
+                            : OBJECT_HOUSE + Random(CITY_HOUSE_COUNT);
+      int tiles = OBJECT_KINDS[kind].tiles;
+      if (!TileIs(map, col, row, TILE_CITY_PAVING, 2))
         continue;
 
-      int kind = Chance(7) ? OBJECT_HALL + Random(2)
-                           : OBJECT_HOUSE + Random(CITY_HOUSE_COUNT);
-      int tiles = OBJECT_KINDS[kind].tiles;
       bool fits = MapObjectFits(map, kind, col, row) &&
-                  IsBesideStreet(map, col, row, tiles);
+                  IsBesideStreet(map, col, row, tiles) &&
+                  !HasNeighbor(map, col, row, tiles);
       for (int r = row - tiles + 1; r <= row && fits; r++)
         for (int c = col - tiles + 1; c <= col && fits; c++)
           fits = TileIs(map, c, r, TILE_CITY_PAVING, 2);
@@ -1138,22 +1169,16 @@ static void MapGenerateCity(Map *map, const char *name, int size,
         MapPlaceObject(map, kind, col, row);
     }
 
-  // Yards: the paving that is left turns to earth and grass, with what
-  // people keep behind their houses
-  static const int yardThings[6] = {OBJECT_CITY_BARREL, OBJECT_CITY_CRATE,
-                                    OBJECT_CITY_BARRELS, OBJECT_HAY_CART,
-                                    OBJECT_FLOWERBED, OBJECT_CITY_SHRUB};
+  // Yards: the paving that is left behind the houses turns to grass, with
+  // a tree here and there
   for (int row = first + 1; row < last; row++)
     for (int col = first + 1; col < last; col++) {
       if (!TileIs(map, col, row, TILE_CITY_PAVING, 2) ||
           map->holder[row][col] >= 0 || IsBesideStreet(map, col, row, 1))
         continue;
-      map->tiles[row][col] = (unsigned char)(Chance(50) ? TILE_EARTH + Random(2)
-                                                        : TILE_GRASS + Random(6));
-      if (Chance(6))
+      map->tiles[row][col] = (unsigned char)TILE_GRASS;
+      if (Chance(3))
         MapPlaceObject(map, OBJECT_CITY_TREE, col, row);
-      else if (Chance(4))
-        MapPlaceObject(map, yardThings[Random(6)], col, row);
     }
 
   // The country: woods, thick along the edges of the map
@@ -1174,8 +1199,8 @@ static void MapGenerateCity(Map *map, const char *name, int size,
                                           : 1;
       if (Chance(treePercent))
         MapPlaceObject(map, Chance(50) ? OBJECT_OAK : OBJECT_PINE, col, row);
-      else if (fromEdge > 1 && Chance(3))
-        MapPlaceObject(map, OBJECT_BUSH + Random(3), col, row);
+      else if (fromEdge > 1 && Chance(1))
+        MapPlaceObject(map, OBJECT_BUSH, col, row);
     }
 
   map->isChanged = true;
@@ -2154,7 +2179,7 @@ typedef struct {
 } View;
 
 // Pictures reach this far beyond the tile they stand on, in pixels
-#define VIEW_MARGIN 340.0f
+#define VIEW_MARGIN 480.0f
 
 static View VisibleTiles(const Map *map, Camera2D camera) {
   Vector2 topLeft = GetScreenToWorld2D((Vector2){0, 0}, camera);

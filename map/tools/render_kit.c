@@ -24,7 +24,7 @@
 #define PIXELS_PER_UNIT (TILE_WIDTH / 1.41421356f)
 #define CAMERA_PITCH (30.0f * DEG2RAD) // above the ground: makes 2:1 diamonds
 
-#define CANVAS_SIZE 768 // room to render in, before the picture is cut out
+#define CANVAS_SIZE 1024 // room to render in, before the picture is cut out
 
 //------------------------------------------------------------------------------
 // Pieces
@@ -81,8 +81,15 @@ static Model *FindPiece(const char *name) {
     printf("No piece called %s\n", name);
     return NULL;
   }
-  for (int i = 0; i < piece->model.materialCount; i++)
+  for (int i = 0; i < piece->model.materialCount; i++) {
     piece->model.materials[i].shader = lighting;
+    // Smoothed, or the stones of a wall turn to noise at this size
+    Texture2D *texture = &piece->model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture;
+    if (texture->id > 1) {
+      GenTextureMipmaps(texture);
+      SetTextureFilter(*texture, TEXTURE_FILTER_TRILINEAR);
+    }
+  }
   pieceCount++;
   return &piece->model;
 }
@@ -338,6 +345,157 @@ static const Structure STRUCTURES[] = {
               {"tower", 0, 0, 1, 0}, {"tower-paint", 0, 0, 2, 0},
               {"tower", 0, 0, 3, 0}, {"tower-edge", 0, 0, 4, 0},
               {"tower-top", 0, 0, 4.4f, 0}),
+
+    // Bigger buildings, of several parts at several heights
+    //
+    // (a piece's front, where its door, window or battlement is, faces up
+    // the rows turned 0 times, up the columns turned once, down the rows
+    // turned twice and down the columns turned three times; a roof's slope
+    // faces down the rows turned once, down the columns turned twice, up
+    // the rows turned three times and up the columns turned 0 times)
+
+    // The castle, on 6 x 6 tiles: a curtain wall with round towers on three
+    // corners and a gate, and inside it a tall hall, a lower wing, a timber
+    // belfry on the hall's roof and a scaffold in the yard
+    STRUCTURE(
+        "objects/kit_castle", 6,
+        // Curtain wall: back, left back, front left, front right
+        {"wall-fortified", 0, 0, 0, 0}, {"wall-fortified", 1, 0, 0, 0},
+        {"wall-fortified", 2, 0, 0, 0}, {"wall-fortified", 3, 0, 0, 0},
+        {"wall-fortified", 4, 0, 0, 0}, {"wall-fortified", 0, 1, 0, 0},
+        {"wall-fortified", 0, 2, 0, 0}, {"wall-fortified", 0, 3, 0, 0},
+        {"wall-fortified", 0, 4, 0, 0},
+        {"wall-fortified", 1, 5, 0, 0}, {"wall-fortified-window", 2, 5, 0, 2},
+        {"wall-fortified", 3, 5, 0, 0}, {"wall-fortified-window", 4, 5, 0, 2},
+        {"wall-fortified", 5, 1, 0, 0}, {"wall-fortified", 5, 2, 0, 0},
+        {"wall-fortified-gate", 5, 3, 0, 3}, {"wall-fortified", 5, 4, 0, 0},
+        {"battlement", 1, 0, 1, 0}, {"battlement", 2, 0, 1, 0},
+        {"battlement", 3, 0, 1, 0}, {"battlement", 4, 0, 1, 0},
+        {"battlement", 0, 1, 1, 1}, {"battlement", 0, 2, 1, 1},
+        {"battlement", 0, 3, 1, 1}, {"battlement", 0, 4, 1, 1},
+        {"battlement", 1, 5, 1, 2}, {"battlement", 2, 5, 1, 2},
+        {"battlement", 3, 5, 1, 2}, {"battlement", 4, 5, 1, 2},
+        {"battlement", 5, 1, 1, 3}, {"battlement", 5, 2, 1, 3},
+        {"battlement", 5, 3, 1, 3}, {"battlement", 5, 4, 1, 3},
+        {"battlement", 0, 0, 1, 0}, {"battlement", 0, 0, 1, 1},
+        // Round towers on the left, front and right corners
+        {"tower-base", 0, 5, 0, 0}, {"tower-paint", 0, 5, 1, 0},
+        {"tower-edge", 0, 5, 2, 0}, {"tower-top", 0, 5, 2.4f, 0},
+        {"tower-base", 5, 5, 0, 0}, {"tower", 5, 5, 1, 0},
+        {"tower-paint", 5, 5, 2, 0}, {"tower-edge", 5, 5, 3, 0},
+        {"tower-top", 5, 5, 3.4f, 0},
+        {"tower-base", 5, 0, 0, 0}, {"tower-paint", 5, 0, 1, 0},
+        {"tower-edge", 5, 0, 2, 0}, {"tower-top", 5, 0, 2.4f, 0},
+        // The hall: four tiles long, three floors, its roof along the columns
+        {"wall-fortified", 1, 1, 0, 0}, {"wall-fortified", 2, 1, 0, 0},
+        {"wall-fortified", 3, 1, 0, 0}, {"wall-fortified", 4, 1, 0, 3},
+        {"wall-fortified", 1, 2, 0, 0}, {"wall-fortified", 2, 2, 0, 0},
+        {"wall-fortified-door", 3, 2, 0, 2}, {"wall-fortified-window", 4, 2, 0, 2},
+        {"wall-paint", 1, 1, 1, 0}, {"wall-paint", 2, 1, 1, 0},
+        {"wall-paint", 3, 1, 1, 0}, {"wall-paint-window", 4, 1, 1, 3},
+        {"wall-paint", 1, 2, 1, 0}, {"wall-paint", 2, 2, 1, 0},
+        {"wall-paint-window", 3, 2, 1, 2}, {"wall-paint-window", 4, 2, 1, 2},
+        {"wall", 1, 1, 2, 0}, {"wall", 2, 1, 2, 0}, {"wall", 3, 1, 2, 0},
+        {"wall-window", 4, 1, 2, 3}, {"wall", 1, 2, 2, 0},
+        {"wall-window", 2, 2, 2, 2}, {"wall-window", 3, 2, 2, 2},
+        {"wall-window", 4, 2, 2, 3},
+        {"roof-high-side", 2, 2, 3, 1}, {"roof-high-side", 3, 2, 3, 1},
+        {"roof-high-side", 4, 2, 3, 1}, {"roof-high-side", 2, 1, 3, 3},
+        {"roof-high-side", 3, 1, 3, 3}, {"roof-high-side", 4, 1, 3, 3},
+        // The belfry, of timber, on the hall's far end
+        {"structure-cross", 1, 1, 3, 0}, {"structure-cross", 1, 2, 3, 0},
+        {"roof", 1, 1, 4, 0}, {"roof", 1, 2, 4, 0},
+        // The wing in front of the hall: two floors, its roof along the rows
+        {"wall-fortified", 1, 3, 0, 0}, {"wall-fortified", 2, 3, 0, 3},
+        {"wall-fortified-window", 1, 4, 0, 2}, {"wall-fortified-door", 2, 4, 0, 3},
+        {"wall-paint", 1, 3, 1, 0}, {"wall-paint-window", 2, 3, 1, 3},
+        {"wall-paint-window", 1, 4, 1, 2}, {"wall-paint-window", 2, 4, 1, 2},
+        {"roof-high-side", 2, 3, 2, 2}, {"roof-high-side", 2, 4, 2, 2},
+        {"roof-high-side", 1, 3, 2, 0}, {"roof-high-side", 1, 4, 2, 0},
+        // In the yard: a scaffold with barrels on it, stairs up to it, crates
+        {"structure", 3, 3, 0, 0}, {"barrels", 3, 3, 1.12f, 1},
+        {"stairs-wood", 4, 3, 0, 1}, {"detail-crate", 3.2f, 4.1f, 0, 0},
+        {"detail-crate-ropes", 3.6f, 3.9f, 0, 0}, {"detail-barrel", 4.2f, 4.2f, 0, 0}),
+
+    // A manor, on 3 x 3 tiles: a tall house with its gable to the left, a
+    // lean-to beside it, and a porch with a balcony behind that
+    STRUCTURE(
+        "objects/kit_manor", 3,
+        {"wall", 0, 0, 0, 0}, {"wall", 1, 0, 0, 3}, {"wall", 0, 1, 0, 0},
+        {"wall-window", 1, 1, 0, 3}, {"wall-window", 0, 2, 0, 2},
+        {"wall-door", 1, 2, 0, 2},
+        {"wall-paint", 0, 0, 1, 0}, {"wall-paint-window", 1, 0, 1, 3},
+        {"wall-paint", 0, 1, 1, 0}, {"wall-paint-window", 1, 1, 1, 3},
+        {"wall-paint-window", 0, 2, 1, 2}, {"wall-paint-window", 1, 2, 1, 2},
+        {"roof-high-side", 1, 0, 2, 2}, {"roof-high-side", 1, 1, 2, 2},
+        {"roof-high-side", 1, 2, 2, 2}, {"roof-high-side", 0, 0, 2, 0},
+        {"roof-high-side", 0, 1, 2, 0}, {"roof-high-side", 0, 2, 2, 0},
+        {"wall-paint", 2, 1, 0, 0}, {"wall-paint-door", 2, 2, 0, 3},
+        {"roof-side", 2, 1, 1, 2}, {"roof-side", 2, 2, 1, 2},
+        {"structure", 2, 0, 0, 0}, {"wood-floor-railing", 2, 0, 1.12f, 0},
+        {"detail-barrel", 2.1f, -0.1f, 0, 0}),
+
+    // A chapel, on 4 x 4 tiles: a nave along the back and a bell tower
+    // with a pointed roof at the front, beside a small yard with a tree
+    STRUCTURE(
+        "objects/kit_chapel", 4,
+        {"wall-fortified", 0, 0, 0, 0}, {"wall-fortified", 1, 0, 0, 0},
+        {"wall-fortified", 2, 0, 0, 0}, {"wall-fortified-window", 3, 0, 0, 3},
+        {"wall-fortified-window", 0, 1, 0, 2}, {"wall-fortified-window", 1, 1, 0, 2},
+        {"wall-fortified", 2, 1, 0, 0}, {"wall-fortified-door", 3, 1, 0, 3},
+        {"wall-paint", 0, 0, 1, 0}, {"wall-paint", 1, 0, 1, 0},
+        {"wall-paint", 2, 0, 1, 0}, {"wall-paint-window", 3, 0, 1, 3},
+        {"wall-paint-window", 0, 1, 1, 2}, {"wall-paint-window", 1, 1, 1, 2},
+        {"wall-paint", 2, 1, 1, 0}, {"wall-paint-window", 3, 1, 1, 3},
+        {"roof-high-side", 0, 1, 2, 1}, {"roof-high-side", 1, 1, 2, 1},
+        {"roof-high-side", 2, 1, 2, 1}, {"roof-high-side", 3, 1, 2, 1},
+        {"roof-high-side", 0, 0, 2, 3}, {"roof-high-side", 1, 0, 2, 3},
+        {"roof-high-side", 2, 0, 2, 3}, {"roof-high-side", 3, 0, 2, 3},
+        // The bell tower
+        {"wall-fortified", 2, 2, 0, 0}, {"wall-fortified", 3, 2, 0, 3},
+        {"wall-fortified", 2, 3, 0, 2}, {"wall-fortified-window", 3, 3, 0, 3},
+        {"wall-fortified", 2, 2, 1, 0}, {"wall-fortified", 3, 2, 1, 3},
+        {"wall-fortified-window", 2, 3, 1, 2}, {"wall-fortified", 3, 3, 1, 3},
+        {"wall-fortified-paint", 2, 2, 2, 0}, {"wall-fortified-paint", 3, 2, 2, 3},
+        {"wall-fortified-paint", 2, 3, 2, 2}, {"wall-fortified-paint", 3, 3, 2, 3},
+        {"wall-gate", 2, 2, 3, 0}, {"wall-gate", 3, 2, 3, 3},
+        {"wall-gate", 2, 3, 3, 2}, {"wall-gate", 3, 3, 3, 3},
+        {"roof-high-side-corner", 2, 2, 4, 0}, {"roof-high-side-corner", 3, 2, 4, 3},
+        {"roof-high-side-corner", 2, 3, 4, 1}, {"roof-high-side-corner", 3, 3, 4, 2},
+        {"tree-large", 0.4f, 2.4f, 0, 0, 1.5f}, {"fence-wood", 0, 3.45f, 0, 0},
+        {"fence-wood", 1, 3.45f, 0, 0}),
+
+    // A market hall, on 4 x 4 tiles: a roof on timber posts, open all
+    // around, with goods under it
+    STRUCTURE(
+        "objects/kit_market_hall", 4,
+        {"structure-poles", 0, 0, 0, 0}, {"structure-poles", 3, 0, 0, 0},
+        {"structure-poles", 0, 3, 0, 0}, {"structure-poles", 3, 3, 0, 0},
+        {"structure-poles", 1, 0, 0, 0}, {"structure-poles", 2, 0, 0, 0},
+        {"structure-poles", 1, 3, 0, 0}, {"structure-poles", 2, 3, 0, 0},
+        {"structure-poles", 0, 1, 0, 0}, {"structure-poles", 0, 2, 0, 0},
+        {"structure-poles", 3, 1, 0, 0}, {"structure-poles", 3, 2, 0, 0},
+        {"roof-high-side", 0, 3, 1, 1}, {"roof-high-side", 1, 3, 1, 1},
+        {"roof-high-side", 2, 3, 1, 1}, {"roof-high-side", 3, 3, 1, 1},
+        {"roof-high-side", 0, 0, 1, 3}, {"roof-high-side", 1, 0, 1, 3},
+        {"roof-high-side", 2, 0, 1, 3}, {"roof-high-side", 3, 0, 1, 3},
+        {"structure-cross", 0, 1, 1, 0}, {"structure-cross", 1, 1, 1, 0},
+        {"structure-cross", 2, 1, 1, 0}, {"structure-cross", 3, 1, 1, 0},
+        {"structure-cross", 0, 2, 1, 0}, {"structure-cross", 1, 2, 1, 0},
+        {"structure-cross", 2, 2, 1, 0}, {"structure-cross", 3, 2, 1, 0},
+        {"roof-high-side", 0, 2, 2, 1}, {"roof-high-side", 1, 2, 2, 1},
+        {"roof-high-side", 2, 2, 2, 1}, {"roof-high-side", 3, 2, 2, 1},
+        {"roof-high-side", 0, 1, 2, 3}, {"roof-high-side", 1, 1, 2, 3},
+        {"roof-high-side", 2, 1, 2, 3}, {"roof-high-side", 3, 1, 2, 3},
+        {"barrels", 1, 2, 0, 1}, {"detail-crate", 2.1f, 2.2f, 0, 0},
+        {"detail-crate-ropes", 2.5f, 1.9f, 0, 0}, {"detail-barrel", 2.9f, 2.9f, 0, 0},
+        {"detail-crate", 0.9f, 2.9f, 0, 0}, {"detail-barrel", 1.3f, 3.1f, 0, 0}),
+
+    // A watchtower of timber
+    STRUCTURE("objects/kit_watchtower", 1, {"structure-cross", 0, 0, 0, 0},
+              {"structure-cross", 0, 0, 1, 0},
+              {"wood-floor-railing", 0, 0, 2, 0},
+              {"structure-poles", 0, 0, 2.12f, 0}, {"roof", 0, 0, 3.12f, 1}),
 
     // What stands in streets, yards and the market
     // The kit's tree is small beside the player: it is made bigger

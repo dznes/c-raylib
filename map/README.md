@@ -36,8 +36,11 @@ walking does.
 
 The Capital is laid out, not grown: a wall with a gate in the middle of every
 side, two avenues crossing at a square with a fountain, a ring street and a
-grid of narrow ones lined with houses, a canal with bridges, a market, a park,
-and the castle behind its own wall in the corner furthest back. A new map of
+few narrow ones lined with houses that stand apart, a canal with bridges and
+watchtowers, a chapel behind the square, a market around a market hall, a
+park, and the castle in a court behind its own wall in the corner furthest
+back. It is kept plain on purpose: one picture per kind of ground, grass
+yards, little clutter. A new map of
 the biome "city" that the program fills in is laid out the same way.
 
 # Editing
@@ -80,8 +83,10 @@ Maps are also saved when you go to another map and when you close the window.
 - `resources/kenney_retro-medieval-kit/`: the Retro Medieval Kit by Kenney
   (www.kenney.nl), whole and as it came: 3D building pieces, under the
   Creative Commons Zero licence (see its `License.txt`).
-- `resources/objects/kit_*.png`: the Capital's houses, shops, hall, inn, city
-  wall, towers, castle, trees, barrels, crates, stalls and fences, put
+- `resources/objects/kit_*.png`: the Capital's houses, shops, hall, inn,
+  manor, chapel, market hall, watchtower, city wall, towers, castle (on 6 x 6
+  tiles: curtain wall, round towers, hall, wing and belfry in one picture),
+  trees, barrels, crates, stalls and fences, put
   together from pieces of the kit and rendered at the map's angle by
   `tools/render_kit.c`. Which pieces make up each one is listed near the end
   of that file. After changing it:
