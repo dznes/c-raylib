@@ -1,8 +1,9 @@
 #ifndef ENEMY_H
 #define ENEMY_H
 
-#include "player.h"
 #include "raylib.h"
+
+#include "../character/player.h"
 #include "tileset.h"
 
 // Multiply the enemy's light by this when drawing it, to tell it from the

@@ -42,3 +42,29 @@ int Animation_Column(const Animation *animation){
 
   return animation->clip->firstColumn + animation->frame;
 }
+
+float Animation_Progress(const Animation *animation){
+  const AnimationClip *clip = animation->clip;
+
+  if(clip == 0 || clip->frameCount <= 0 || clip->frameDuration <= 0){
+    return 0.0f;
+  }
+  if(animation->finished){
+    return 1.0f;
+  }
+
+  return ((float)animation->frame + animation->timer / clip->frameDuration) /
+         (float)clip->frameCount;
+}
+
+bool Animation_ReachedFrame(const Animation *animation, int frameBefore,
+                            int frame){
+  return frameBefore < frame && animation->frame >= frame;
+}
+
+Rectangle Animation_SourceFrame(const Animation *animation, float frameWidth,
+                                float frameHeight, int row, int side){
+  return (Rectangle){(float)Animation_Column(animation) * frameWidth,
+                     (float)row * frameHeight, frameWidth * (float)side,
+                     frameHeight};
+}

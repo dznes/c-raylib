@@ -1,10 +1,11 @@
 #ifndef MONSTER_H
 #define MONSTER_H
 
-#include "animation.h"
-#include "player.h"
 #include "raylib.h"
-#include "tileset.h"
+
+#include "../animation/animation.h"
+#include "../character/player.h"
+#include "../tileset/tileset.h"
 
 // What the monster is doing. Each state plays its own animation.
 typedef enum {

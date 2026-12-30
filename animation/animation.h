@@ -3,6 +3,8 @@
 
 #include <stdbool.h>
 
+#include "raylib.h"
+
 // A run of frames laid out side by side in one row of a sprite sheet.
 // Describes the animation only; declare it once and share it.
 typedef struct {
@@ -29,5 +31,26 @@ void Animation_Update(Animation *animation, float deltaTime);
 
 // Sheet column of the frame to draw.
 int Animation_Column(const Animation *animation);
+
+// How much of the clip has played: 0 (just started) .. 1 (over), counting
+// the time spent on the current frame. For moving something along with a
+// clip that plays once, so that it arrives exactly when the clip ends. A
+// still picture is always at 0.
+float Animation_Progress(const Animation *animation);
+
+// True if the playback got to frame (0 = the clip's first) since it was on
+// frameBefore: read animation->frame into frameBefore, call
+// Animation_Update, then ask. True on one game frame only, even if a long
+// game frame skips past the frame: for something that happens once at a
+// point of a clip, like the blow of an attack.
+bool Animation_ReachedFrame(const Animation *animation, int frameBefore,
+                            int frame);
+
+// The part of a sprite sheet to draw now, for a sheet of frames frameWidth x
+// frameHeight pixels with one clip frame per column: the current column of
+// the row given. side is 1 for the frame as it is in the sheet and -1 for
+// its mirror image (a negative width, as DrawTexturePro takes it).
+Rectangle Animation_SourceFrame(const Animation *animation, float frameWidth,
+                                float frameHeight, int row, int side);
 
 #endif // !ANIMATION_H

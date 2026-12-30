@@ -8,7 +8,8 @@
 // The pictures: every weapon and sweep in one image, at half the scale of the
 // player's sprite sheet
 //------------------------------------------------------------------------------
-#define SPRITES_PATH "resources/weapons.png"
+// (from the directory of the program that uses it, next to this one)
+#define SPRITES_PATH "../character/resources/weapons.png"
 
 // A weapon picture is drawn this many times as big as the player's frames
 #define SHEET_SCALE 2.0f

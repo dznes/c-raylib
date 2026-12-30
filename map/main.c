@@ -2,7 +2,7 @@
 // them, which the user can walk around in, edit, create, rename and delete.
 //
 // Compile and run (see README.md):
-//   cc main.c minimap.c -o main $(pkg-config --cflags --libs raylib) -lm && ./main
+//   cc main.c minimap.c ../animation/animation.c -o main $(pkg-config --cflags --libs raylib) -lm && ./main
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +11,7 @@
 #include "raylib.h"
 #include "raymath.h"
 
+#include "../animation/animation.h" // playback of the sprite sheets
 #include "minimap.h"
 
 //------------------------------------------------------------------------------
@@ -1374,14 +1375,18 @@ typedef enum {
   ACT_ATTACK, // ends when its animation does
   ACT_HURT,   // staggering from a blow; ends by itself
   ACT_ROLL,   // the player only; ends when its animation does
-  ACT_DEAD    // monsters only; stays that way
+  ACT_DEAD,   // monsters only; stays that way
+  ACT_COUNT
 } Act;
 
 typedef struct {
   Vector2 cell;   // where it stands on the map
   Vector2 facing; // on screen: x is -1, 0 or 1, y is -1, 0 or 1
   Act act;
-  float actSeconds; // for how long it has been doing that
+  // The clip of every act, for the sheet of what it is, and the playback
+  // of the one it is doing
+  const AnimationClip *clips;
+  Animation animation;
 
   // True only on the one frame in which an attack lands its blow
   bool isStriking;
@@ -1408,7 +1413,15 @@ static void MoverDo(Mover *mover, Act act) {
   if (mover->act == act)
     return;
   mover->act = act;
-  mover->actSeconds = 0.0f;
+  Animation_Start(&mover->animation, &mover->clips[act]);
+}
+
+// A mover standing at cell, with the clips of its sheet
+static Mover MoverCreate(Vector2 cell, Vector2 facing,
+                         const AnimationClip *clips) {
+  Mover mover = {.cell = cell, .facing = facing, .clips = clips};
+  Animation_Start(&mover.animation, &clips[ACT_STAND]);
+  return mover;
 }
 
 // Whether a mover can stand at cell: none of the tiles it reaches is blocked
@@ -1474,18 +1487,6 @@ static void MoverFindRoom(Mover *mover, const Map *map) {
     }
 }
 
-// The frame of its animation a mover is on, when each lasts frameSeconds
-static int MoverFrame(const Mover *mover, float frameSeconds) {
-  return (int)(mover->actSeconds / frameSeconds);
-}
-
-// Whether a mover's animation reached frame during the last game frame
-static bool ReachedFrame(const Mover *mover, float secondsBefore, int frame,
-                         float frameSeconds) {
-  float frameStart = frame * frameSeconds;
-  return secondsBefore < frameStart && mover->actSeconds >= frameStart;
-}
-
 //------------------------------------------------------------------------------
 // Blows
 //
@@ -1549,7 +1550,7 @@ static bool MoverReaches(const Mover *attacker, int reach,
 //------------------------------------------------------------------------------
 // The player
 //
-// resources/characters/assassin-walk.png has a row per direction (down, down
+// ../character/resources/assassin-walk.png has a row per direction (down, down
 // and sideways, sideways, up and sideways, up; left is mirrored) and a
 // column per frame: standing, then walking, hurt, attacking and rolling.
 //------------------------------------------------------------------------------
@@ -1567,6 +1568,19 @@ static bool MoverReaches(const Mover *attacker, int reach,
 // The blow lands when the attack reaches this frame (0 = its first)
 #define PLAYER_STRIKE_FRAME 4
 
+// {first column, frame count, seconds per frame, loops}
+static const AnimationClip PLAYER_CLIPS[ACT_COUNT] = {
+    [ACT_STAND] = {0, 1, 0.0f, true},
+    [ACT_WALK] = {PLAYER_WALK_FIRST_COLUMN, 8, PLAYER_WALK_FRAME_SECONDS, true},
+    [ACT_ATTACK] = {PLAYER_ATTACK_FIRST_COLUMN, 8, PLAYER_ATTACK_FRAME_SECONDS,
+                    false},
+    [ACT_HURT] = {PLAYER_HURT_FIRST_COLUMN, 3, PLAYER_HURT_FRAME_SECONDS,
+                  false},
+    [ACT_ROLL] = {PLAYER_ROLL_FIRST_COLUMN, PLAYER_ROLL_FRAMES,
+                  PLAYER_ROLL_FRAME_SECONDS, false},
+    [ACT_DEAD] = {0, 1, 0.0f, true}, // the player doesn't die
+};
+
 #define PLAYER_TILE_WIDTHS 1.5f  // a frame is drawn this many tiles wide
 #define PLAYER_FEET_HEIGHT 0.93f // where the feet are, down the frame
 #define PLAYER_SPEED 4.0f        // tiles a second
@@ -1583,7 +1597,7 @@ static bool MoverReaches(const Mover *attacker, int reach,
 #define SWITCH_WEAPON_KEY KEY_S
 
 //------------------------------------------------------------------------------
-// The weapon in the player's hand: resources/characters/weapons.png and
+// The weapon in the player's hand: ../character/resources/weapons.png and
 // where the hand is in every frame, as in the tileset project's weapon.c
 //------------------------------------------------------------------------------
 typedef enum {
@@ -1703,25 +1717,6 @@ static int PlayerSheetRow(const Mover *player) {
   return 2; // sideways
 }
 
-// The frame of its animation the player is on, 0 = the first
-static int PlayerFrame(const Mover *player) {
-  switch (player->act) {
-  case ACT_WALK:
-    return MoverFrame(player, PLAYER_WALK_FRAME_SECONDS) % WALK_FRAME_COUNT;
-  case ACT_HURT:
-    return (int)Clamp(MoverFrame(player, PLAYER_HURT_FRAME_SECONDS), 0,
-                      HURT_FRAME_COUNT - 1);
-  case ACT_ATTACK:
-    return (int)Clamp(MoverFrame(player, PLAYER_ATTACK_FRAME_SECONDS), 0,
-                      ATTACK_FRAME_COUNT - 1);
-  case ACT_ROLL:
-    return (int)Clamp(MoverFrame(player, PLAYER_ROLL_FRAME_SECONDS), 0,
-                      PLAYER_ROLL_FRAMES - 1);
-  default:
-    return 0;
-  }
-}
-
 // Size on screen of one pixel of the player's sheet
 static float PlayerScale(Texture2D sheet) {
   return 2.0f * TILE_HALF_WIDTH * PLAYER_TILE_WIDTHS * PLAYER_SHEET_COLUMNS /
@@ -1732,7 +1727,7 @@ static void DrawWeapon(const Mover *player, Texture2D playerSheet,
                        Texture2D weapons, WeaponKind kind) {
   int row = PlayerSheetRow(player);
   int view = (row >= FIRST_BACK_ROW) ? 1 : 0;
-  int frame = PlayerFrame(player);
+  int frame = player->animation.frame;
   Hold hold;
 
   switch (player->act) {
@@ -1807,17 +1802,8 @@ static void DrawWeapon(const Mover *player, Texture2D playerSheet,
 
 static void DrawPlayer(const Mover *player, Texture2D sheet, Texture2D weapons,
                        WeaponKind weaponKind) {
-  static const int firstColumns[] = {
-      [ACT_STAND] = 0,
-      [ACT_WALK] = PLAYER_WALK_FIRST_COLUMN,
-      [ACT_ATTACK] = PLAYER_ATTACK_FIRST_COLUMN,
-      [ACT_HURT] = PLAYER_HURT_FIRST_COLUMN,
-      [ACT_ROLL] = PLAYER_ROLL_FIRST_COLUMN,
-      [ACT_DEAD] = 0,
-  };
   float frameWidth = (float)sheet.width / PLAYER_SHEET_COLUMNS;
   float frameHeight = (float)sheet.height / PLAYER_SHEET_ROWS;
-  int column = firstColumns[player->act] + PlayerFrame(player);
 
   float side = (player->facing.x < 0) ? -1.0f : 1.0f;
   float width = frameWidth * PlayerScale(sheet);
@@ -1825,9 +1811,9 @@ static void DrawPlayer(const Mover *player, Texture2D sheet, Texture2D weapons,
   Vector2 feet = CellToWorld(player->cell);
 
   DrawTexturePro(sheet,
-                 (Rectangle){column * frameWidth,
-                             PlayerSheetRow(player) * frameHeight,
-                             frameWidth * side, frameHeight},
+                 Animation_SourceFrame(&player->animation, frameWidth,
+                                       frameHeight, PlayerSheetRow(player),
+                                       (int)side),
                  (Rectangle){feet.x, feet.y, width, height},
                  (Vector2){width / 2, height * PLAYER_FEET_HEIGHT}, 0.0f,
                  WHITE);
@@ -1850,8 +1836,8 @@ static void MoverHit(Mover *mover, Vector2 from, float pushSpeed) {
     away = Vector2Negate(FrontTile(mover->facing));
   mover->push = Vector2Scale(Vector2Normalize(away), pushSpeed);
 
-  mover->act = ACT_HURT; // also from the start if it was hurt before
-  mover->actSeconds = 0.0f;
+  mover->act = ACT_HURT;
+  Animation_Start(&mover->animation, &mover->clips[ACT_HURT]);
 }
 
 // Makes the player act for one game frame: the arrow keys walk, and
@@ -1859,28 +1845,26 @@ static void MoverHit(Mover *mover, Vector2 from, float pushSpeed) {
 // end and can't be steered. A roll covers ROLL_TILES tiles the way the
 // player faces, stopped short by whatever can't be walked on.
 static void PlayerUpdate(Mover *player, const Map *map) {
-  float secondsBefore = player->actSeconds;
-  player->actSeconds += GetFrameTime();
+  int frameBefore = player->animation.frame;
+  Animation_Update(&player->animation, GetFrameTime());
   player->isStriking = false;
 
   switch (player->act) {
   case ACT_ATTACK:
-    player->isStriking = ReachedFrame(player, secondsBefore, PLAYER_STRIKE_FRAME,
-                                      PLAYER_ATTACK_FRAME_SECONDS);
-    if (MoverFrame(player, PLAYER_ATTACK_FRAME_SECONDS) >= ATTACK_FRAME_COUNT)
+    player->isStriking = Animation_ReachedFrame(&player->animation, frameBefore,
+                                                PLAYER_STRIKE_FRAME);
+    if (player->animation.finished)
       MoverDo(player, ACT_STAND);
     return;
 
   case ACT_ROLL: {
     // As far as the animation got, so that the roll covers its whole way
     // exactly when the animation ends
-    float progress =
-        fminf(1.0f, player->actSeconds /
-                        (PLAYER_ROLL_FRAMES * PLAYER_ROLL_FRAME_SECONDS));
+    float progress = Animation_Progress(&player->animation);
     MoverStep(player, map,
               Vector2Scale(player->rollTravel, progress - player->rollProgress));
     player->rollProgress = progress;
-    if (progress >= 1.0f)
+    if (player->animation.finished)
       MoverDo(player, ACT_STAND);
     return;
   }
@@ -1889,7 +1873,7 @@ static void PlayerUpdate(Mover *player, const Map *map) {
     MoverStep(player, map, Vector2Scale(player->push, GetFrameTime()));
     player->push = Vector2Scale(player->push,
                                 powf(HURT_FRICTION, GetFrameTime() * 60.0f));
-    if (MoverFrame(player, PLAYER_HURT_FRAME_SECONDS) >= HURT_FRAME_COUNT)
+    if (player->animation.finished)
       MoverDo(player, ACT_STAND);
     return;
 
@@ -1921,7 +1905,7 @@ static void PlayerUpdate(Mover *player, const Map *map) {
 //------------------------------------------------------------------------------
 // The monsters
 //
-// resources/characters/undead-knight.png has a row from the front and one
+// ../monster/resources/undead-knight.png has a row from the front and one
 // from the back, turned to the left (right is mirrored), and a column per
 // frame: standing, then walking, attacking, hurt and dead.
 //------------------------------------------------------------------------------
@@ -1948,6 +1932,21 @@ static void PlayerUpdate(Mover *player, const Map *map) {
 // It goes after a player this close, in tiles; further away it wanders
 #define MONSTER_SIGHT 7.0f
 
+// {first column, frame count, seconds per frame, loops}
+static const AnimationClip MONSTER_CLIPS[ACT_COUNT] = {
+    [ACT_STAND] = {0, MONSTER_IDLE_FRAMES, MONSTER_FRAME_SECONDS, true},
+    [ACT_WALK] = {MONSTER_WALK_FIRST_COLUMN, MONSTER_WALK_FRAMES,
+                  MONSTER_FRAME_SECONDS, true},
+    [ACT_ATTACK] = {MONSTER_ATTACK_FIRST_COLUMN, MONSTER_ATTACK_FRAMES,
+                    MONSTER_ATTACK_FRAME_SECONDS, false},
+    // The hurt animation lasts exactly as long as the stagger
+    [ACT_HURT] = {MONSTER_HURT_FIRST_COLUMN, MONSTER_HURT_FRAMES,
+                  MONSTER_STAGGER_SECONDS / MONSTER_HURT_FRAMES, false},
+    [ACT_ROLL] = {0, 1, 0.0f, true}, // monsters don't roll
+    // A still picture: no time per frame, so it never ends
+    [ACT_DEAD] = {MONSTER_DEAD_COLUMN, 1, 0.0f, true},
+};
+
 #define MONSTER_TILE_WIDTHS 2.0f
 #define MONSTER_FEET_HEIGHT (102.0f / 104.0f)
 #define MONSTER_SPEED 1.5f
@@ -1956,22 +1955,6 @@ static void DrawMonster(const Mover *monster, Texture2D sheet) {
   float frameWidth = (float)sheet.width / MONSTER_SHEET_COLUMNS;
   float frameHeight = (float)sheet.height / MONSTER_SHEET_ROWS;
 
-  int frame = MoverFrame(monster, MONSTER_FRAME_SECONDS);
-  int column = frame % MONSTER_IDLE_FRAMES;
-  if (monster->act == ACT_WALK)
-    column = MONSTER_WALK_FIRST_COLUMN + frame % MONSTER_WALK_FRAMES;
-  if (monster->act == ACT_ATTACK)
-    column = MONSTER_ATTACK_FIRST_COLUMN +
-             (int)Clamp(MoverFrame(monster, MONSTER_ATTACK_FRAME_SECONDS), 0,
-                        MONSTER_ATTACK_FRAMES - 1);
-  if (monster->act == ACT_HURT)
-    column = MONSTER_HURT_FIRST_COLUMN +
-             (int)Clamp(MoverFrame(monster, MONSTER_STAGGER_SECONDS /
-                                                MONSTER_HURT_FRAMES),
-                        0, MONSTER_HURT_FRAMES - 1);
-  if (monster->act == ACT_DEAD)
-    column = MONSTER_DEAD_COLUMN;
-
   int row = (monster->facing.y < 0) ? 1 : 0;
   float side = (monster->facing.x > 0) ? -1.0f : 1.0f;
   float width = 2.0f * TILE_HALF_WIDTH * MONSTER_TILE_WIDTHS;
@@ -1979,8 +1962,8 @@ static void DrawMonster(const Mover *monster, Texture2D sheet) {
   Vector2 feet = CellToWorld(monster->cell);
 
   DrawTexturePro(sheet,
-                 (Rectangle){column * frameWidth, row * frameHeight,
-                             frameWidth * side, frameHeight},
+                 Animation_SourceFrame(&monster->animation, frameWidth,
+                                       frameHeight, row, (int)side),
                  (Rectangle){feet.x, feet.y, width, height},
                  (Vector2){width / 2, height * MONSTER_FEET_HEIGHT}, 0.0f,
                  WHITE);
@@ -2014,8 +1997,8 @@ static void MonsterWander(Mover *monster, const Map *map) {
 // sliding. It goes after a player it sees, and attacks once the player is
 // within its reach. Call after PlayerUpdate.
 static void MonsterUpdate(Mover *monster, const Map *map, Mover *player) {
-  float secondsBefore = monster->actSeconds;
-  monster->actSeconds += GetFrameTime();
+  int frameBefore = monster->animation.frame;
+  Animation_Update(&monster->animation, GetFrameTime());
   monster->isStriking = false;
   monster->restSeconds = fmaxf(monster->restSeconds - GetFrameTime(), 0.0f);
 
@@ -2027,27 +2010,25 @@ static void MonsterUpdate(Mover *monster, const Map *map, Mover *player) {
       MoverReaches(player, PLAYER_ATTACK_REACH, monster)) {
     MoverHit(monster, player->cell, 0.0f);
     if (--monster->health <= 0)
-      monster->act = ACT_DEAD;
+      MoverDo(monster, ACT_DEAD);
   }
 
   if (monster->act == ACT_DEAD)
     return;
   if (monster->act == ACT_HURT) {
-    if (monster->actSeconds >= MONSTER_STAGGER_SECONDS)
+    if (monster->animation.finished)
       MoverDo(monster, ACT_STAND);
     return;
   }
   if (monster->act == ACT_ATTACK) {
     // Its blow lands on the player, if it hasn't stepped away since the
     // attack started
-    monster->isStriking =
-        ReachedFrame(monster, secondsBefore, MONSTER_STRIKE_FRAME,
-                     MONSTER_ATTACK_FRAME_SECONDS);
+    monster->isStriking = Animation_ReachedFrame(
+        &monster->animation, frameBefore, MONSTER_STRIKE_FRAME);
     if (monster->isStriking &&
         MoverReaches(monster, MONSTER_ATTACK_REACH, player))
       MoverHit(player, monster->cell, HIT_PUSH_SPEED);
-    if (MoverFrame(monster, MONSTER_ATTACK_FRAME_SECONDS) >=
-        MONSTER_ATTACK_FRAMES)
+    if (monster->animation.finished)
       MoverDo(monster, ACT_STAND);
     return;
   }
@@ -2079,21 +2060,22 @@ static void MonsterUpdate(Mover *monster, const Map *map, Mover *player) {
 
 // Puts the player in the middle of a map and the monsters around it
 static void ArriveOnMap(const Map *map, Mover *player, Mover *monsters) {
-  *player = (Mover){.cell = {map->size / 2 + 0.5f, map->size / 2 + 0.5f},
-                    .facing = {0, 1}};
+  *player = MoverCreate(
+      (Vector2){map->size / 2 + 0.5f, map->size / 2 + 0.5f}, (Vector2){0, 1},
+      PLAYER_CLIPS);
   MoverFindRoom(player, map);
 
   for (int i = 0; i < MONSTERS_PER_MAP; i++) {
     int reach = MONSTER_ARRIVAL_REACH;
-    monsters[i] = (Mover){
-        .cell = {Clamp(map->size / 2 + GetRandomValue(-reach, reach), 1,
-                       map->size - 2) + 0.5f,
-                 Clamp(map->size / 2 + GetRandomValue(-reach, reach), 1,
-                       map->size - 2) + 0.5f},
-        .facing = {-1, 1},
-        .actSeconds = (float)i,
-        .health = MONSTER_HEALTH,
-    };
+    monsters[i] = MoverCreate(
+        (Vector2){Clamp(map->size / 2 + GetRandomValue(-reach, reach), 1,
+                        map->size - 2) + 0.5f,
+                  Clamp(map->size / 2 + GetRandomValue(-reach, reach), 1,
+                        map->size - 2) + 0.5f},
+        (Vector2){-1, 1}, MONSTER_CLIPS);
+    monsters[i].health = MONSTER_HEALTH;
+    // Not all on the same frame, or they breathe in step
+    monsters[i].animation.frame = i % MONSTER_IDLE_FRAMES;
     MoverFindRoom(&monsters[i], map);
   }
 }
@@ -2688,10 +2670,12 @@ int main(void) {
   ChangeDirectory(GetApplicationDirectory());
 
   bool isLoaded = LoadPictures();
-  Texture2D playerSheet = LoadTexture("resources/characters/assassin-walk.png");
+  // The player's and the monster's pictures are kept with their code
+  Texture2D playerSheet =
+      LoadTexture("../character/resources/assassin-walk.png");
   Texture2D monsterSheet =
-      LoadTexture("resources/characters/undead-knight.png");
-  Texture2D weapons = LoadTexture("resources/characters/weapons.png");
+      LoadTexture("../monster/resources/undead-knight.png");
+  Texture2D weapons = LoadTexture("../character/resources/weapons.png");
   WeaponKind weaponKind = WEAPON_SWORD;
   if (!isLoaded || !playerSheet.id || !monsterSheet.id || !weapons.id)
     printf("Some pictures failed to load: is resources/ next to the program?\n");

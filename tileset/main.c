@@ -5,13 +5,15 @@
 #include "raylib.h"
 #include "raymath.h"
 
+// The player and its weapon are in ../character and the monster in
+// ../monster; both play their animations with ../animation
+#include "../character/player.h"
+#include "../character/weapon.h"
+#include "../monster/monster.h"
 #include "definitions.h" // window constants
 #include "enemy.h"
 #include "lighting.h"
-#include "monster.h"
-#include "player.h"
 #include "tileset.h"
-#include "weapon.h"
 
 // Laid over the tiles an attack reaches: a subtle gray for the player's, a
 // light red for the monster's

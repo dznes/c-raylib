@@ -7,7 +7,9 @@
 //------------------------------------------------------------------------------
 // Sprite sheet: one row per facing, one column per animation frame
 //------------------------------------------------------------------------------
-#define SPRITE_SHEET_PATH "resources/undead-knight.png"
+// From the directory of the program that uses the monster, which is next to
+// this one
+#define SPRITE_SHEET_PATH "../monster/resources/undead-knight.png"
 
 // A frame is drawn this many tiles wide. The frames are wide to leave room
 // for the sweep of the sword: the monster itself is under a tile wide.
@@ -97,12 +99,9 @@ static void EnterState(Monster *monster, MonsterState state) {
 // The part of the sprite sheet to draw now.
 // A negative width mirrors the frame.
 static Rectangle SourceFrame(const Monster *monster) {
-  int sheetColumn = Animation_Column(&monster->animation);
-
-  return (Rectangle){sheetColumn * monster->frameWidth,
-                     monster->facingRow * monster->frameHeight,
-                     monster->frameWidth * monster->facingSide,
-                     monster->frameHeight};
+  return Animation_SourceFrame(&monster->animation, monster->frameWidth,
+                               monster->frameHeight, monster->facingRow,
+                               monster->facingSide);
 }
 
 // Where the feet are in a frame drawn this wide, from its left edge.
@@ -121,9 +120,10 @@ static void AdvanceAnimation(Monster *monster) {
 
   // The blow lands on the frame in which the attack reaches its strike
   // frame, even if a long game frame skips past it
-  monster->isStriking = (monster->state == MONSTER_ATTACK &&
-                         frameBefore < ATTACK_STRIKE_FRAME &&
-                         monster->animation.frame >= ATTACK_STRIKE_FRAME);
+  monster->isStriking =
+      (monster->state == MONSTER_ATTACK &&
+       Animation_ReachedFrame(&monster->animation, frameBefore,
+                              ATTACK_STRIKE_FRAME));
 
   if (monster->animation.finished)
     EnterState(monster, MONSTER_IDLE);

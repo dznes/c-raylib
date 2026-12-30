@@ -18,13 +18,7 @@ Animation enemyAnim;
 
 // Draws the current frame of animation, taken from row 0 of texture
 static void DrawAnimation(const Animation *animation, Texture2D texture, Rectangle destination, bool facingRight){
-  int direction = 1;
-  if(!facingRight){
-    direction = -1;
-  }
-
-  // A negative source width mirrors the frame
-  Rectangle frameRec = {Animation_Column(animation) * FRAME_SIZE, 0, FRAME_SIZE * direction, FRAME_SIZE};
+  Rectangle frameRec = Animation_SourceFrame(animation, FRAME_SIZE, FRAME_SIZE, 0, facingRight ? 1 : -1);
 
   DrawTexturePro(texture, frameRec, destination, (Vector2){0,0}, 0.0f, WHITE);
 }

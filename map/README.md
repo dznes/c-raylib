@@ -7,7 +7,9 @@ that something stands on.
 
 # Compile
 
-    cc main.c minimap.c -o main $(pkg-config --cflags --libs raylib) -lm && ./main
+    cc main.c minimap.c ../animation/animation.c -o main $(pkg-config --cflags --libs raylib) -lm && ./main
+
+The sprite sheet animations are played by `../animation`.
 
 # Walking around
 
@@ -68,8 +70,8 @@ Maps are also saved when you go to another map and when you close the window.
   makes five, each 240 x 240 tiles: a forest, a desert, a snow field, a
   volcano, and the Capital, a walled city. Delete the files to have them made
   again.
-- `resources/characters/`: the player and the monster, copied from the
-  tileset project.
+- The pictures of the player, its weapons and the monster are not here: they
+  are loaded from `../character/resources` and `../monster/resources`.
 - `tools/source_tiles/`: the tiles of the tileset project, as they are there.
 - `resources/tiles/`, `resources/objects/`: the grounds, and the plants,
   objects and buildings, all made by `tools/make_assets.py`: the original
