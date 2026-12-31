@@ -845,7 +845,12 @@ SWORDMAN = dict(
     # An arm held up high, then a crouch
     cast=[(6, [0, 1, 1, 2, 3, 3, 4, 4]),
           (7, [(0, 3), (0, 3), (0, 3), (0, 3), 3, 3, 4, 4])],
-    necks={},
+    # Shooting, the body is turned so far that no neck shows: its top is
+    # the shoulder pad, to one side of where the head sits
+    necks={(8, 0): (26, 1), (8, 1): (18, 1), (8, 2): (17, 1), (8, 3): (17, 1),
+           (8, 4): (28, 1), (8, 5): (29, 1),
+           (9, 0): (23, 1), (9, 1): (23, 1), (9, 2): (20, 1), (9, 3): (18, 1),
+           (9, 4): (26, 1), (9, 5): (26, 1)},
     hands={
         (0, 10): (6, 19, 100), (0, 11): (6, 19, 100), (0, 12): (22, 16, 100),
         (1, 10): (5, 21, 100), (1, 11): (5, 21, 100), (1, 12): (5, 30, 100),
@@ -1070,6 +1075,50 @@ BLACKSMITH = dict(
         (4, 10): (8, 10, -140), (4, 11): (8, 10, -140),
     })
 
+# The assassin's sheet has two hurt bodies a side and a third falling over,
+# which is the third hurt frame as on the player's own sheet. Its blow with
+# the katar, the one the player's own sheet has, is the thrust.
+ASSASSIN = dict(
+    hurt=[(0, [10, 11, 12]), (1, [8, 9, 10])],
+    # An arm straight up, then down into a crouch
+    swing=[(2, held(8) + held(9) + held(10) + held(11)),
+           (3, held(8) + held(9) + held(10) + held(11))],
+    # A crouch, a lunge with the fist ahead and the cape flying, then the
+    # arm thrown up
+    thrust=[(6, [6, 7, 8, 9, 10, 11, 12, 13]), (7, [6, 7, 8, 9, 10, 11, 12, 13])],
+    # It has no bow shot: out of a crouch, a lunge with the arm held out at
+    # the target
+    shoot=[(4, [8, 9, 10, 10, 11, 12, 13, 14]), (5, [8, 9, 10, 10, 11, 12, 13, 14])],
+    # A hand raised beside the head, two fingers up
+    cast=[(8, [5, 5, 2, 3, 4, 4, 3, 2]), (8, [11, 11, 8, 9, 10, 10, 9, 8])],
+    # The raised fist is higher than the collar
+    necks={(3, 9): (17, 21)},
+    hands={
+        (0, 10): (10, 32, 100), (0, 11): (7, 13, 100), (0, 12): (6, 22, 100),
+        (1, 8): (3, 32, 100), (1, 9): (3, 33, 100), (1, 10): (5, 22, 100),
+        (2, 8): (6, 21, -110), (2, 9): (12, 6, -95),
+        (2, 10): (5, 30, 150), (2, 11): (5, 30, 150),
+        (3, 8): (10, 21, -110), (3, 9): (28, 4, -70),
+        (3, 10): (15, 24, -160), (3, 11): (13, 24, -160),
+        (6, 6): (6, 21, 150), (6, 7): (5, 22, 160), (6, 8): (5, 22, 160),
+        (6, 9): (4, 14, 175), (6, 10): (4, 14, 175), (6, 11): (4, 15, 175),
+        (6, 12): (9, 5, -95), (6, 13): (9, 5, -95),
+        (7, 6): (10, 21, -150), (7, 7): (9, 21, -150), (7, 8): (9, 21, -150),
+        (7, 9): (4, 20, -170), (7, 10): (4, 20, -170), (7, 11): (4, 20, -170),
+        (7, 12): (54, 4, -30), (7, 13): (56, 4, -30),
+        # The bow is in the hand held out
+        (4, 8): (6, 21, 150), (4, 9): (6, 21, 150), (4, 10): (6, 22, 160),
+        (4, 11): (5, 31, 170), (4, 12): (4, 30, 170), (4, 13): (4, 29, 170),
+        (4, 14): (5, 30, 170),
+        (5, 8): (10, 21, -150), (5, 9): (10, 21, -150), (5, 10): (9, 28, -150),
+        (5, 11): (5, 6, -160), (5, 12): (5, 7, -160), (5, 13): (5, 7, -160),
+        (5, 14): (5, 7, -160),
+        (8, 5): (5, 22, -100), (8, 2): (4, 15, -100), (8, 3): (5, 9, -95),
+        (8, 4): (5, 8, -95),
+        (8, 11): (10, 20, -100), (8, 8): (8, 28, -100), (8, 9): (5, 28, -105),
+        (8, 10): (3, 27, -110),
+    })
+
 # The bare body: standing, bending down, further down, hurt, hurt again
 NOVICE_HANDS = (
     ((3, 28, 100), (6, 37, 130), (13, 44, 160), (3, 24, 100), (3, 24, 100)),
@@ -1090,6 +1139,7 @@ JOB_BODIES = {
     "thief": lambda: job_bodies(source("thief"), **THIEF),
     "priest": lambda: job_bodies(source("priest"), **PRIEST),
     "blacksmith": lambda: job_bodies(source("blacksmith"), **BLACKSMITH),
+    "assassin": lambda: job_bodies(source("assassin"), **ASSASSIN),
 }
 
 

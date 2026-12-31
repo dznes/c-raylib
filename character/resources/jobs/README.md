@@ -4,7 +4,7 @@ One picture per job, named after the job in lower case:
 
     novice.png  swordman.png  mage.png  archer.png  knight.png  wizard.png
     hunter.png  acolyte.png  merchant.png  thief.png  priest.png
-    blacksmith.png
+    blacksmith.png  assassin.png
 
 A job with no file here uses the player's own sheet,
 `../assassin-walk.png`. Every job has one.
@@ -48,6 +48,7 @@ bodies:
 | thief      | arm up, down into a crouch         | arm drawn back, then forward     | arm held out, the other drawn back | arm pointing ahead, rising         |
 | priest     | arm up, then a lunge               | fists at the chest, then a lunge | arm pointing at the target (no shot) | a hand overhead, then arms spread |
 | blacksmith | arm raised high, into a lunge      | a punch                          | the punch held out (no shot)       | arm up, then down                  |
+| assassin   | arm straight up, down into a crouch | a crouch, a lunge, the arm thrown up | a lunge, the arm held out (no shot) | a hand raised, two fingers up   |
 
 The thief's, the archer's, the swordman's and the hunter's sheets of bodies
 have a bow shot: the others use the nearest they have.
@@ -71,12 +72,16 @@ put together. From the project directory (needs Pillow and numpy):
 
     python3 tools/make_job_sheets.py
 
-It writes the twelve sheets and `job_holds.h`: compile again after running it.
+It writes the thirteen sheets and `job_holds.h`: compile again after running it.
 
 Every job but the novice has a sheet of bodies of its own, named
 `<job>-male-job.png`; the novice's is `base-male-job.png`. The blacksmith's
 has bodies drawn with a hammer in the hand: those are left out, the weapon
 being drawn by the game.
+
+The assassin's, `assassin-male-job.png`, is the sheet the player's own was
+made from (`../male-assassin.png`): standing and walking the two look the
+same. The blow of the player's own sheet is the assassin's thrust.
 
 To add a job, put its sheet of bodies in `source/` and add it to `JOB_BODIES`
 in the script, with where its hurt and attack frames are, and where the

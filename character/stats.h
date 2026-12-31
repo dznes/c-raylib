@@ -54,6 +54,7 @@ typedef enum {
   JOB_THIEF,
   JOB_PRIEST,
   JOB_BLACKSMITH,
+  JOB_ASSASSIN,
   JOB_COUNT
 } JobId;
 
@@ -118,6 +119,7 @@ typedef struct {
   float critBonus;       // percent
   int hardDef, hardMdef; // percent of a blow that armor takes off, 0 .. 100
   int masteryBonus;      // flat damage from weapon mastery
+  int fixedBaseSp;       // above 0: its base SP, whatever its job and level
   float potionSpeedMod;  // of the strongest speed potion in effect
   float skillSpeedMod;   // of all speed skills in effect, added together
 
@@ -179,6 +181,8 @@ int Stats_MatkMin(int intel);
 int Stats_MatkMax(int intel);
 int Stats_MaxHp(JobId job, int level, int vit, bool isTranscendent);
 int Stats_MaxSp(JobId job, int level, int intel, bool isTranscendent);
+// The same from a base SP given, in place of the one a job has at a level.
+int Stats_MaxSpFromBase(int baseSp, int intel, bool isTranscendent);
 float Stats_Aspd(int weaponDelay, int agi, int dex, float speedMods);
 
 // The delay of a weapon in the hands of a job: lower is faster.

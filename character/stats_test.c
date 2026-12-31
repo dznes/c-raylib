@@ -54,6 +54,12 @@ int main(void) {
   assert(Stats_MaxHp(JOB_KNIGHT, 99, 100, false) == 15956);
   assert(Stats_MaxHp(JOB_KNIGHT, 99, 100, true) == 19945);
   assert(Stats_MaxSp(JOB_WIZARD, 99, 99, false) == 1792);
+  // A base SP given counts in place of the job's, and INT still adds to it
+  assert(Stats_MaxSpFromBase(500, 0, false) == 500);
+  Stats roomy = WithStats(JOB_NOVICE, 1, 1, 1, 1, 20, 1, 1);
+  roomy.fixedBaseSp = 500;
+  Stats_Recalculate(&roomy);
+  assert(roomy.derived.maxSp == 600);
 
   // Soft defense
   assert(Stats_SoftDef(50, RollMin) == 40 && Stats_SoftDef(50, RollMax) == 40);
