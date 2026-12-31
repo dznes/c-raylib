@@ -19,6 +19,17 @@ typedef enum {
   PLAYER_STATE_COUNT
 } PlayerState;
 
+// The attacks there are pictures of. Every sheet has the swing; the others
+// are in the sheets that have a second band of rows under the first (the
+// sheets of the jobs, job.h).
+typedef enum {
+  PLAYER_ATTACK_SWING = 0, // a long blow from over the head
+  PLAYER_ATTACK_THRUST,    // a short jab
+  PLAYER_ATTACK_SHOOT,     // an arrow let go from a bow
+  PLAYER_ATTACK_CAST,      // a spell sent from a staff
+  PLAYER_ATTACK_KIND_COUNT
+} PlayerAttackKind;
+
 // What a character is told to do this frame: by the keyboard for the player,
 // by its own rules for anything else that uses the same body.
 typedef struct {
@@ -43,6 +54,7 @@ typedef struct {
   Texture2D ownSheet;    // the one PlayerCreate loaded, which it frees
   float frameWidth;  // size of one frame in the sheet
   float frameHeight;
+  bool sheetHasMoreAttacks; // the sheet has the band of the other attacks
   float spriteScale; // size on screen / size in the sheet
 
   int facingRow;  // sheet row of the direction the player faces
@@ -53,6 +65,9 @@ typedef struct {
 
   // True only on the one frame in which an attack lands its blow
   bool isStriking;
+
+  // The blow its attacks are. Set with PlayerSetAttackKind.
+  PlayerAttackKind attackKind;
 
   // How long an attack takes, in seconds: its animation is played faster or
   // slower to fit. 0 = as long as the animation is. Set with
@@ -74,10 +89,21 @@ Player PlayerCreate(Vector2 startPosition);
 void PlayerSetFootprint(Player *player, Vector2 size);
 
 // Draws the player from another sprite sheet, laid out like its own: e.g.
-// the sheet of its job (job.h). The sheet stays the caller's, to unload
-// after the player is done with it. A sheet with id 0 gives the player its
-// own sheet back.
+// the sheet of its job (job.h). A sheet may have 8 more frames after the
+// rolling ones, of the thrust: its frames are as wide as they are high, and
+// that is how such a sheet is told from one without them. The sheet stays
+// the caller's, to unload after the player is done with it. A sheet with id
+// 0 gives the player its own sheet back.
 void PlayerSetSpriteSheet(Player *player, Texture2D sheet);
+
+// Makes the player's attacks this blow, e.g. the one that goes with the
+// weapon in its hand (WeaponAttackKind, weapon.h). An attack under way goes
+// on from the same frame of the other blow.
+void PlayerSetAttackKind(Player *player, PlayerAttackKind kind);
+
+// The attack the player shows: its attack kind, or the swing where the
+// sheet it is drawn from has no frames of the others.
+PlayerAttackKind PlayerShownAttack(const Player *player);
 
 // Makes an attack take this many seconds, e.g. the time between two attacks
 // that its attack speed allows: the attack animation is played faster or

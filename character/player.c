@@ -38,6 +38,13 @@
 #define ROLL_FIRST_COLUMN (ATTACK_FIRST_COLUMN + ATTACK_FRAME_COUNT)
 #define SHEET_COLUMN_COUNT (ROLL_FIRST_COLUMN + ROLL_FRAME_COUNT)
 
+// A sheet can have a second band of rows under those of the directions,
+// the same directions again, with the other attacks side by side: each as
+// many frames as the swing, which is the attack in the columns above
+#define THRUST_FIRST_COLUMN 0
+#define SHOOT_FIRST_COLUMN (THRUST_FIRST_COLUMN + ATTACK_FRAME_COUNT)
+#define CAST_FIRST_COLUMN (SHOOT_FIRST_COLUMN + ATTACK_FRAME_COUNT)
+
 // Left-facing directions reuse these rows, mirrored
 typedef enum {
   ROW_DOWN = 0,
@@ -56,7 +63,8 @@ typedef enum {
 #define ATTACK_FRAME_SECONDS (4.0f / 60.0f)
 #define ROLL_FRAME_SECONDS (4.0f / 60.0f)
 
-// The blow lands when the attack reaches this frame (0 = its first)
+// The blow lands when the attack reaches this frame (0 = its first), of
+// either blow
 #define ATTACK_STRIKE_FRAME 4
 
 // {first column, frame count, seconds per frame, loops}
@@ -71,6 +79,26 @@ static const AnimationClip STATE_CLIPS[PLAYER_STATE_COUNT] = {
     [PLAYER_ROLL] = {ROLL_FIRST_COLUMN, ROLL_FRAME_COUNT, ROLL_FRAME_SECONDS,
                      false},
 };
+
+// The attack again, one clip per kind: they differ in their columns, and
+// all but the swing are in the second band of the sheet
+static const AnimationClip ATTACK_CLIPS[PLAYER_ATTACK_KIND_COUNT] = {
+    [PLAYER_ATTACK_SWING] = {ATTACK_FIRST_COLUMN, ATTACK_FRAME_COUNT,
+                             ATTACK_FRAME_SECONDS, false},
+    [PLAYER_ATTACK_THRUST] = {THRUST_FIRST_COLUMN, ATTACK_FRAME_COUNT,
+                              ATTACK_FRAME_SECONDS, false},
+    [PLAYER_ATTACK_SHOOT] = {SHOOT_FIRST_COLUMN, ATTACK_FRAME_COUNT,
+                             ATTACK_FRAME_SECONDS, false},
+    [PLAYER_ATTACK_CAST] = {CAST_FIRST_COLUMN, ATTACK_FRAME_COUNT,
+                            ATTACK_FRAME_SECONDS, false},
+};
+
+// The row of the sheet the player is drawn from now
+static int SheetRowNow(const Player *player) {
+  bool isInSecondBand = player->state == PLAYER_ATTACK &&
+                        PlayerShownAttack(player) != PLAYER_ATTACK_SWING;
+  return player->facingRow + (isInSecondBand ? SHEET_ROW_COUNT : 0);
+}
 
 //------------------------------------------------------------------------------
 // Roll
@@ -115,10 +143,26 @@ static SheetRow DirectionRow(int inputX, int inputY) {
   return ROW_SIDE;
 }
 
+// The clip of a state: for an attack, that of the blow the player shows
+static const AnimationClip *StateClip(const Player *player,
+                                      PlayerState state) {
+  if (state == PLAYER_ATTACK)
+    return &ATTACK_CLIPS[PlayerShownAttack(player)];
+  return &STATE_CLIPS[state];
+}
+
 // Switches state and plays its animation from the first frame
 static void EnterState(Player *player, PlayerState state) {
   player->state = state;
-  Animation_Start(&player->animation, &STATE_CLIPS[state]);
+  Animation_Start(&player->animation, StateClip(player, state));
+}
+
+// After the blow the player shows may have changed: an attack under way
+// goes on with the frames of the new one. The blows are as long as each
+// other, so the frame it is on and the time spent on it stay.
+static void KeepAttackClip(Player *player) {
+  if (player->state == PLAYER_ATTACK)
+    player->animation.clip = StateClip(player, PLAYER_ATTACK);
 }
 
 // Unit vector pointing from the border between two corners into the play area
@@ -414,12 +458,32 @@ void PlayerHit(Player *player, Vector2 from) {
 
 void PlayerSetSpriteSheet(Player *player, Texture2D sheet) {
   player->spriteSheet = (sheet.id != 0) ? sheet : player->ownSheet;
-  player->frameWidth =
-      (float)player->spriteSheet.width / SHEET_COLUMN_COUNT;
-  player->frameHeight = (float)player->spriteSheet.height / SHEET_ROW_COUNT;
+
+  // Frames are as wide as they are high: a sheet that is so with twice the
+  // rows has the second band, of the other attacks
+  player->sheetHasMoreAttacks =
+      (player->spriteSheet.width * SHEET_ROW_COUNT * 2 ==
+       player->spriteSheet.height * SHEET_COLUMN_COUNT);
+  int rowCount = SHEET_ROW_COUNT * (player->sheetHasMoreAttacks ? 2 : 1);
+
+  player->frameWidth = (float)player->spriteSheet.width / SHEET_COLUMN_COUNT;
+  player->frameHeight = (float)player->spriteSheet.height / rowCount;
+  KeepAttackClip(player);
 
   // A sheet with frames of another size is drawn as big as the last one
   PlayerSetFootprint(player, player->footprintSize);
+}
+
+void PlayerSetAttackKind(Player *player, PlayerAttackKind kind) {
+  if (kind < 0 || kind >= PLAYER_ATTACK_KIND_COUNT)
+    kind = PLAYER_ATTACK_SWING;
+  player->attackKind = kind;
+  KeepAttackClip(player);
+}
+
+PlayerAttackKind PlayerShownAttack(const Player *player) {
+  return player->sheetHasMoreAttacks ? player->attackKind
+                                     : PLAYER_ATTACK_SWING;
 }
 
 void PlayerSetAttackSeconds(Player *player, float seconds) {
@@ -438,7 +502,7 @@ void PlayerSetFootprint(Player *player, Vector2 size) {
 // A negative width mirrors the frame.
 static Rectangle SourceFrame(const Player *player) {
   return Animation_SourceFrame(&player->animation, player->frameWidth,
-                               player->frameHeight, player->facingRow,
+                               player->frameHeight, SheetRowNow(player),
                                player->facingSide);
 }
 

@@ -22,10 +22,12 @@ static const JobTable JOBS[JOB_COUNT] = {
     [JOB_KNIGHT] = {"Knight", 150, 5, 3},
     [JOB_WIZARD] = {"Wizard", 55, 5, 9},
     [JOB_HUNTER] = {"Hunter", 85, 5, 4},
-    // PLACEHOLDERS to tune: these three were not in the table given
+    // PLACEHOLDERS to tune: these five were not in the table given
     [JOB_ACOLYTE] = {"Acolyte", 40, 5, 5},
     [JOB_MERCHANT] = {"Merchant", 40, 5, 3},
     [JOB_THIEF] = {"Thief", 50, 5, 2},
+    [JOB_PRIEST] = {"Priest", 75, 5, 8},
+    [JOB_BLACKSMITH] = {"Blacksmith", 90, 5, 4},
 };
 
 typedef struct {
@@ -73,6 +75,8 @@ static const int JOB_DELAY_CHANGES[JOB_COUNT] = {
     [JOB_ACOLYTE] = 0,  // PLACEHOLDER
     [JOB_MERCHANT] = 0, // PLACEHOLDER
     [JOB_THIEF] = 0,    // PLACEHOLDER
+    [JOB_PRIEST] = 0,   // PLACEHOLDER
+    [JOB_BLACKSMITH] = 0, // PLACEHOLDER
 };
 
 static const char *STAT_NAMES[STAT_COUNT] = {"STR", "AGI", "VIT",

@@ -3,12 +3,13 @@
 // in, HP and SP bars, and a training dummy to hit.
 //
 // Compile and run (see README.md):
-//   cc main.c player.c weapon.c job.c stats.c stats_ui.c ../animation/animation.c -o main $(pkg-config --cflags --libs raylib) -lm && ./main
+//   cc main.c player.c weapon.c projectile.c job.c stats.c stats_ui.c ../animation/animation.c -o main $(pkg-config --cflags --libs raylib) -lm && ./main
 #include "raylib.h"
 #include "raymath.h"
 
 #include "job.h"
 #include "player.h"
+#include "projectile.h"
 #include "stats.h"
 #include "stats_ui.h"
 #include "weapon.h"
@@ -34,8 +35,11 @@
   "L: level up   J: next job"
 
 // A blow reaches this far from the player, in pixels, in the half of the
-// floor it faces
+// floor it faces; an arrow or a magic sphere this far
 #define ATTACK_REACH 110.0f
+#define RANGED_REACH 520.0f
+// Arrows and spheres fly at this height of the dummy, above its feet
+#define DUMMY_CHEST_HEIGHT 56.0f
 
 // What each of the weapon pictures (weapon.h) is worth in a fight
 static const StatsWeapon WEAPON_STATS[WEAPON_KIND_COUNT] = {
@@ -43,7 +47,18 @@ static const StatsWeapon WEAPON_STATS[WEAPON_KIND_COUNT] = {
     [WEAPON_DAGGER] = {.type = STATS_WEAPON_DAGGER, .atk = 35, .level = 1},
     [WEAPON_AXE] = {.type = STATS_WEAPON_AXE, .atk = 90, .level = 3},
     [WEAPON_KATAR] = {.type = STATS_WEAPON_KATAR, .atk = 50, .level = 3},
+    [WEAPON_BOW] = {.type = STATS_WEAPON_BOW, .atk = 45, .level = 2},
+    [WEAPON_STAFF] = {.type = STATS_WEAPON_STAFF, .atk = 25, .level = 2},
 };
+
+// The player as its job looks, striking the blow that goes with its weapon,
+// and the weapon in the hand of that job
+static void WearJob(Player *player, Weapon *weapon, const JobSheets *jobSheets,
+                    JobId job) {
+  PlayerSetSpriteSheet(player, Job_Sheet(jobSheets, job));
+  PlayerSetAttackKind(player, WeaponAttackKind(weapon->kind));
+  WeaponSetHolds(weapon, Job_WeaponHolds(jobSheets, job));
+}
 
 // The random numbers of the fight: stats.c takes them from whoever calls
 // it, so that the tests can pass rolls that aren't random
@@ -90,6 +105,7 @@ int main(void) {
   PlayerSetFootprint(&player, (Vector2){FOOTPRINT_WIDTH, FOOTPRINT_HEIGHT});
 
   Weapon weapon = WeaponCreate(WEAPON_SWORD);
+  Projectiles projectiles = Projectiles_Create(weapon.sprites);
 
   Stats stats = Stats_Create(JOB_SWORDMAN);
   stats.weapon = WEAPON_STATS[weapon.kind];
@@ -97,7 +113,7 @@ int main(void) {
 
   // The player wears the sheet of its job, if that job has one
   JobSheets jobSheets = Job_LoadSheets();
-  PlayerSetSpriteSheet(&player, Job_Sheet(&jobSheets, stats.job));
+  WearJob(&player, &weapon, &jobSheets, stats.job);
   StatsUi statsUi = StatsUi_Create();
 
   Stats dummy = DummyCreate();
@@ -116,12 +132,13 @@ int main(void) {
     if (IsKeyPressed(NEXT_JOB_KEY)) {
       stats.job = (JobId)((stats.job + 1) % JOB_COUNT);
       Stats_Recalculate(&stats);
-      PlayerSetSpriteSheet(&player, Job_Sheet(&jobSheets, stats.job));
+      WearJob(&player, &weapon, &jobSheets, stats.job);
     }
 
     // Not in the middle of a blow, which would change its sweep
     if (IsKeyPressed(SWITCH_WEAPON_KEY) && player.state != PLAYER_ATTACK) {
       WeaponSwitch(&weapon);
+      PlayerSetAttackKind(&player, WeaponAttackKind(weapon.kind));
       stats.weapon = WEAPON_STATS[weapon.kind];
       Stats_Recalculate(&stats);
     }
@@ -159,23 +176,58 @@ int main(void) {
     if (hasStartedAttack)
       Stats_StartAttack(&stats);
 
-    // The blow lands on the dummy if it is near and in front of the player
+    // The blow lands on the dummy if it is near and in front of the player.
+    // A bow or a staff lands nothing itself: its arrow or magic sphere
+    // leaves for the dummy if that is in range and in front, and else flies
+    // off the way the player faces, at nothing
+    int hitCount = 0;
+    StatsHit hits[PROJECTILE_CAPACITY + 1];
+    const Vector2 dummyChest = {dummyFeet.x, dummyFeet.y - DUMMY_CHEST_HEIGHT};
+
     if (player.isStriking) {
+      bool isRanged = WeaponIsRanged(weapon.kind);
+      Vector2 facing = Vector2Normalize(PlayerFacing(&player));
       Vector2 toDummy = Vector2Subtract(dummyFeet, player.position);
       bool isInReach =
-          Vector2Length(toDummy) <= ATTACK_REACH &&
-          Vector2DotProduct(toDummy, PlayerFacing(&player)) > 0.0f;
+          Vector2Length(toDummy) <= (isRanged ? RANGED_REACH : ATTACK_REACH) &&
+          Vector2DotProduct(toDummy, facing) > 0.0f;
 
-      if (isInReach) {
+      if (isRanged) {
+        Vector2 muzzle = WeaponMuzzle(&weapon, &player, 0.0f);
+        Vector2 target = isInReach
+                             ? dummyChest
+                             : Vector2Add(muzzle,
+                                          Vector2Scale(facing, RANGED_REACH));
+        Projectiles_Launch(&projectiles,
+                           weapon.kind == WEAPON_BOW ? PROJECTILE_ARROW
+                                                     : PROJECTILE_SPHERE,
+                           muzzle, target, isInReach);
+      } else if (isInReach) {
         StatsAttack attack = Stats_BasicAttack();
-        StatsHit hit = Stats_PhysicalAttack(&stats, &dummy, &attack, Roll);
-
-        Stats_TakeDamage(&dummy, hit.damage);
-        StatsUi_AddHit(&statsUi, (Vector2){dummyFeet.x, dummyFeet.y - 140},
-                       hit);
-        if (Stats_IsDead(&dummy))
-          dummy = DummyCreate(); // a new one stands in its place
+        hits[hitCount++] = Stats_PhysicalAttack(&stats, &dummy, &attack, Roll);
       }
+    }
+
+    // An arrow that arrives is a physical attack like a blow; a sphere is
+    // magic, which always lands
+    ProjectileKind arrived[PROJECTILE_CAPACITY];
+    int arrivedCount =
+        Projectiles_Update(&projectiles, GetFrameTime(), arrived);
+    for (int i = 0; i < arrivedCount; i++) {
+      StatsAttack attack = Stats_BasicAttack();
+      hits[hitCount++] =
+          (arrived[i] == PROJECTILE_ARROW)
+              ? Stats_PhysicalAttack(&stats, &dummy, &attack, Roll)
+              : (StatsHit){STATS_HIT_NORMAL,
+                           Stats_MagicDamage(&stats, &dummy, &attack, Roll)};
+    }
+
+    for (int i = 0; i < hitCount; i++) {
+      Stats_TakeDamage(&dummy, hits[i].damage);
+      StatsUi_AddHit(&statsUi, (Vector2){dummyFeet.x, dummyFeet.y - 140},
+                     hits[i]);
+      if (Stats_IsDead(&dummy))
+        dummy = DummyCreate(); // a new one stands in its place
     }
 
     // Draw
@@ -199,6 +251,8 @@ int main(void) {
       PlayerDraw(&player, 0.0f, WHITE);
       WeaponDraw(&weapon, &player, 0.0f, WHITE);
     }
+
+    Projectiles_Draw(&projectiles, player.spriteScale * 2.0f, WHITE);
 
     StatsUi_DrawNumbers(&statsUi);
     StatsUi_DrawBars(&stats, 10, 10);

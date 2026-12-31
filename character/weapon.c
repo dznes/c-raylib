@@ -20,7 +20,14 @@ typedef struct {
   Vector2 grip;     // where the hand holds it, from the picture's corner
   float angle;      // which way it points in the picture, from the grip:
                     // degrees clockwise from "to the right"
-  Rectangle sweep;  // the picture of the sweep of its blow
+  Rectangle sweep;  // the picture of the sweep of its blow; no width = none
+  // Standing and walking, the hand positions are those of a weapon carried
+  // point down. A weapon that isn't carried so has its own angle then, for
+  // a holder seen from the front and turned to the right:
+  bool hasCarryAngle;
+  float carryAngle;
+  float muzzle; // for a ranged weapon: how far along it, from the grip,
+                // what it sends off leaves it
 } WeaponPicture;
 
 #define SWORD_SWEEP {120, 2, 90, 49}
@@ -31,21 +38,33 @@ static const WeaponPicture PICTURES[WEAPON_KIND_COUNT] = {
     [WEAPON_DAGGER] = {{43, 2, 20, 12}, {2, 6}, 0.0f, SWORD_SWEEP},
     [WEAPON_AXE] = {{65, 2, 24, 34}, {19, 4}, 118.0f, SWORD_SWEEP},
     [WEAPON_KATAR] = {{91, 2, 27, 26}, {21, 6}, 136.0f, KATAR_SWEEP},
+    // The second row, drawn by tools/make_ranged_weapons.py. The bow is
+    // held upright and aims ahead; the staff is carried upright
+    [WEAPON_BOW] = {{2, 60, 13, 45}, {10, 22}, 0.0f, {0}, true, 15.0f, 4.0f},
+    [WEAPON_STAFF] = {{17, 60, 56, 13}, {16, 6}, 0.0f, {0}, true, -78.0f,
+                      33.0f},
 };
+
+// The arrow on the string of a bow about to be shot, and the light around
+// the stone of a staff about to be cast with: the pictures projectile.c
+// sends flying
+#define ARROW_SOURCE ((Rectangle){75, 60, 28, 7})
+#define ARROW_NOCK ((Vector2){2, 3}) // its end on the string
+#define SPHERE_SOURCE ((Rectangle){105, 60, 19, 19})
+// Shown from the first frame of the attack until the one the shot leaves on
+#define SHOT_LEAVES_FRAME 4
 
 // In both sweep pictures the curve bulges this way: down and to the left
 #define SWEEP_PICTURE_ANGLE 135.0f
 
 //------------------------------------------------------------------------------
 // Where the hand is in the player's frames, and which way the weapon points
-// there. Read off the player's sprite sheet by eye: positions are in pixels
-// of a frame as it is in the sheet, facing right; angles are degrees
-// clockwise from "to the right".
+// there. Read off the player's own sprite sheet by eye: positions are in
+// pixels of a frame as it is in the sheet, facing right; angles are degrees
+// clockwise from "to the right". Another sheet brings the holds of its hurt
+// and attacking frames with it (WeaponSetHolds).
 //------------------------------------------------------------------------------
-typedef struct {
-  float x, y;
-  float angle;
-} Hold;
+typedef WeaponHold Hold;
 
 // The player's sheet has five rows, one per direction
 #define DIRECTION_ROW_COUNT 5
@@ -117,23 +136,37 @@ static const float SWEEP_OPACITIES[SWEEP_FRAME_COUNT] = {0.9f, 0.7f, 0.4f};
 
 // Where the hand is and which way the weapon points, for what holder is
 // doing. False if no weapon is to be drawn.
-static bool CurrentHold(const Player *holder, Hold *hold) {
+static bool CurrentHold(const Weapon *weapon, const Player *holder,
+                        Hold *hold) {
   int row = Clamp(holder->facingRow, 0, DIRECTION_ROW_COUNT - 1);
   int view = (row >= FIRST_BACK_ROW) ? 1 : 0;
   int frame = holder->animation.frame;
+  const WeaponHolds *sheetHolds = weapon->holds;
+
+  const WeaponPicture *picture = &PICTURES[weapon->kind];
 
   switch (holder->state) {
   case PLAYER_IDLE:
-    *hold = IDLE_HOLDS[row];
-    return true;
   case PLAYER_WALK:
-    *hold = WALK_HOLDS[row][(int)Clamp(frame, 0, WALK_FRAME_COUNT - 1)];
+    *hold = (holder->state == PLAYER_IDLE)
+                ? IDLE_HOLDS[row]
+                : WALK_HOLDS[row][(int)Clamp(frame, 0, WALK_FRAME_COUNT - 1)];
+    // Seen straight from behind, the hand is on the other side
+    if (picture->hasCarryAngle)
+      hold->angle = (row == DIRECTION_ROW_COUNT - 1)
+                        ? 180.0f - picture->carryAngle
+                        : picture->carryAngle;
     return true;
   case PLAYER_HURT:
-    *hold = HURT_HOLDS[view][(int)Clamp(frame, 0, HURT_FRAME_COUNT - 1)];
+    frame = (int)Clamp(frame, 0, HURT_FRAME_COUNT - 1);
+    *hold = sheetHolds ? sheetHolds->hurt[view][frame]
+                       : HURT_HOLDS[view][frame];
     return true;
   case PLAYER_ATTACK:
-    *hold = ATTACK_HOLDS[view][(int)Clamp(frame, 0, ATTACK_FRAME_COUNT - 1)];
+    frame = (int)Clamp(frame, 0, ATTACK_FRAME_COUNT - 1);
+    *hold = sheetHolds
+                ? sheetHolds->attack[PlayerShownAttack(holder)][view][frame]
+                : ATTACK_HOLDS[view][frame];
     return true;
   default: // rolling: tucked away
     return false;
@@ -148,6 +181,8 @@ static float PictureScale(const Player *holder) {
 static void DrawSweep(const Weapon *weapon, const Player *holder,
                       float elevation, Color light) {
   int sweepFrame = holder->animation.frame - SWEEP_FIRST_FRAME;
+  if (PICTURES[weapon->kind].sweep.width <= 0.0f)
+    return; // a bow or a staff: nothing is swept
   if (holder->state != PLAYER_ATTACK || sweepFrame < 0 ||
       sweepFrame >= SWEEP_FRAME_COUNT)
     return;
@@ -190,6 +225,81 @@ Weapon WeaponCreate(WeaponKind kind) {
   return weapon;
 }
 
+PlayerAttackKind WeaponAttackKind(WeaponKind kind) {
+  switch (kind) {
+  case WEAPON_DAGGER:
+  case WEAPON_KATAR:
+    return PLAYER_ATTACK_THRUST;
+  case WEAPON_BOW:
+    return PLAYER_ATTACK_SHOOT;
+  case WEAPON_STAFF:
+    return PLAYER_ATTACK_CAST;
+  default:
+    return PLAYER_ATTACK_SWING;
+  }
+}
+
+bool WeaponIsRanged(WeaponKind kind) {
+  return kind == WEAPON_BOW || kind == WEAPON_STAFF;
+}
+
+// The way the weapon points on screen for a hold, in degrees: the holder
+// facing left is the sheet mirrored
+static float ScreenAngle(const Player *holder, Hold hold) {
+  return (holder->facingSide < 0) ? 180.0f - hold.angle : hold.angle;
+}
+
+Vector2 WeaponMuzzle(const Weapon *weapon, const Player *holder,
+                     float elevation) {
+  Hold hold;
+  if (weapon->kind < 0 || weapon->kind >= WEAPON_KIND_COUNT ||
+      !CurrentHold(weapon, holder, &hold))
+    return PlayerFramePoint(holder, elevation,
+                            (Vector2){holder->frameWidth / 2,
+                                      holder->frameHeight / 2});
+
+  Vector2 hand =
+      PlayerFramePoint(holder, elevation, (Vector2){hold.x, hold.y});
+  float angle = ScreenAngle(holder, hold) * DEG2RAD;
+  float reach = PICTURES[weapon->kind].muzzle * PictureScale(holder);
+  return (Vector2){hand.x + cosf(angle) * reach, hand.y + sinf(angle) * reach};
+}
+
+// A bow about to be shot has an arrow on its string; the stone of a staff
+// about to be cast with is lit, more and more
+static void DrawShotToCome(const Weapon *weapon, const Player *holder,
+                           float elevation, Color light) {
+  int frame = holder->animation.frame;
+  Hold hold;
+  if (!WeaponIsRanged(weapon->kind) || holder->state != PLAYER_ATTACK ||
+      PlayerShownAttack(holder) != WeaponAttackKind(weapon->kind) ||
+      frame >= SHOT_LEAVES_FRAME || !CurrentHold(weapon, holder, &hold))
+    return;
+
+  float scale = PictureScale(holder);
+  Vector2 muzzle = WeaponMuzzle(weapon, holder, elevation);
+
+  if (weapon->kind == WEAPON_BOW) {
+    Rectangle destination = {muzzle.x, muzzle.y, ARROW_SOURCE.width * scale,
+                             ARROW_SOURCE.height * scale};
+    // The arrow lies across the grip, further back the further it is drawn
+    Vector2 origin = {(ARROW_NOCK.x + 6.0f + 2.0f * frame) * scale,
+                      ARROW_NOCK.y * scale};
+    DrawTexturePro(weapon->sprites, ARROW_SOURCE, destination, origin,
+                   ScreenAngle(holder, hold), light);
+  } else {
+    float size = SPHERE_SOURCE.width * scale * (0.5f + 0.15f * frame);
+    Rectangle destination = {muzzle.x, muzzle.y, size, size};
+    DrawTexturePro(weapon->sprites, SPHERE_SOURCE, destination,
+                   (Vector2){size / 2, size / 2}, 0.0f,
+                   Fade(light, 0.5f + 0.1f * frame));
+  }
+}
+
+void WeaponSetHolds(Weapon *weapon, const WeaponHolds *holds) {
+  weapon->holds = holds;
+}
+
 void WeaponSwitch(Weapon *weapon) {
   weapon->kind = (WeaponKind)((weapon->kind + 1) % WEAPON_KIND_COUNT);
 }
@@ -200,7 +310,7 @@ void WeaponDraw(const Weapon *weapon, const Player *holder, float elevation,
     return;
 
   Hold hold;
-  if (!CurrentHold(holder, &hold))
+  if (!CurrentHold(weapon, holder, &hold))
     return;
 
   const WeaponPicture *picture = &PICTURES[weapon->kind];
@@ -228,6 +338,7 @@ void WeaponDraw(const Weapon *weapon, const Player *holder, float elevation,
   DrawTexturePro(weapon->sprites, source, destination, grip, rotation, light);
 
   DrawSweep(weapon, holder, elevation, light);
+  DrawShotToCome(weapon, holder, elevation, light);
 }
 
 void WeaponUnload(Weapon *weapon) {

@@ -52,6 +52,8 @@ typedef enum {
   JOB_ACOLYTE,
   JOB_MERCHANT,
   JOB_THIEF,
+  JOB_PRIEST,
+  JOB_BLACKSMITH,
   JOB_COUNT
 } JobId;
 
