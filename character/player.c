@@ -303,7 +303,15 @@ static void AdvanceRoll(Player *player) {
 // control back to the player (idle and walk loop, so they never finish).
 static void AdvanceAnimation(Player *player) {
   int frameBefore = player->animation.frame;
-  Animation_Update(&player->animation, GetFrameTime());
+  float deltaTime = GetFrameTime();
+
+  // An attack that is to take more or less time than its animation plays
+  // it that much slower or faster
+  if (player->state == PLAYER_ATTACK && player->attackSeconds > 0.0f)
+    deltaTime *= ATTACK_FRAME_COUNT * ATTACK_FRAME_SECONDS /
+                 player->attackSeconds;
+
+  Animation_Update(&player->animation, deltaTime);
 
   if (player->state == PLAYER_ROLL)
     AdvanceRoll(player);
@@ -338,11 +346,9 @@ static void ChooseIdleOrWalk(Player *player, bool isMoving) {
 Player PlayerCreate(Vector2 startPosition) {
   Player player = {0};
 
-  player.spriteSheet = LoadTexture(SPRITE_SHEET_PATH);
-  player.frameWidth = (float)player.spriteSheet.width / SHEET_COLUMN_COUNT;
-  player.frameHeight = (float)player.spriteSheet.height / SHEET_ROW_COUNT;
-
+  player.ownSheet = LoadTexture(SPRITE_SHEET_PATH);
   player.spriteScale = DEFAULT_SPRITE_SCALE;
+  PlayerSetSpriteSheet(&player, player.ownSheet);
 
   player.position = startPosition;
 
@@ -404,6 +410,20 @@ void PlayerHit(Player *player, Vector2 from) {
   // Being hurt cancels an attack or the rest of a roll, and takes the
   // steering away until it ends
   EnterState(player, PLAYER_HURT);
+}
+
+void PlayerSetSpriteSheet(Player *player, Texture2D sheet) {
+  player->spriteSheet = (sheet.id != 0) ? sheet : player->ownSheet;
+  player->frameWidth =
+      (float)player->spriteSheet.width / SHEET_COLUMN_COUNT;
+  player->frameHeight = (float)player->spriteSheet.height / SHEET_ROW_COUNT;
+
+  // A sheet with frames of another size is drawn as big as the last one
+  PlayerSetFootprint(player, player->footprintSize);
+}
+
+void PlayerSetAttackSeconds(Player *player, float seconds) {
+  player->attackSeconds = (seconds > 0.0f) ? seconds : 0.0f;
 }
 
 void PlayerSetFootprint(Player *player, Vector2 size) {
@@ -487,6 +507,8 @@ void PlayerDraw(const Player *player, float elevation, Color light) {
 }
 
 void PlayerUnload(Player *player) {
-  UnloadTexture(player->spriteSheet);
+  // Only its own: a sheet set with PlayerSetSpriteSheet is the caller's
+  UnloadTexture(player->ownSheet);
+  player->ownSheet = (Texture2D){0};
   player->spriteSheet = (Texture2D){0};
 }

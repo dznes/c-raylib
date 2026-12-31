@@ -39,7 +39,8 @@ typedef struct {
   // Set with PlayerSetFootprint.
   Vector2 footprintSize;
 
-  Texture2D spriteSheet;
+  Texture2D spriteSheet; // the sheet it is drawn from
+  Texture2D ownSheet;    // the one PlayerCreate loaded, which it frees
   float frameWidth;  // size of one frame in the sheet
   float frameHeight;
   float spriteScale; // size on screen / size in the sheet
@@ -52,6 +53,11 @@ typedef struct {
 
   // True only on the one frame in which an attack lands its blow
   bool isStriking;
+
+  // How long an attack takes, in seconds: its animation is played faster or
+  // slower to fit. 0 = as long as the animation is. Set with
+  // PlayerSetAttackSeconds.
+  float attackSeconds;
 
   // A roll in progress: the whole way it covers, on screen, and how much of
   // it is done, 0 (just started) .. 1 (over)
@@ -66,6 +72,17 @@ Player PlayerCreate(Vector2 startPosition);
 // The sprite is resized with it: a frame gets a little wider than the
 // footprint.
 void PlayerSetFootprint(Player *player, Vector2 size);
+
+// Draws the player from another sprite sheet, laid out like its own: e.g.
+// the sheet of its job (job.h). The sheet stays the caller's, to unload
+// after the player is done with it. A sheet with id 0 gives the player its
+// own sheet back.
+void PlayerSetSpriteSheet(Player *player, Texture2D sheet);
+
+// Makes an attack take this many seconds, e.g. the time between two attacks
+// that its attack speed allows: the attack animation is played faster or
+// slower to fit. 0 = as long as the animation is.
+void PlayerSetAttackSeconds(Player *player, float seconds);
 
 // Does what input says, moves the player and picks its frame.
 // The footprint stops at the edges of the play area: a convex polygon given
